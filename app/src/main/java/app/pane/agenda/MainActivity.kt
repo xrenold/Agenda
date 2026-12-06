@@ -55,6 +55,7 @@ import app.pane.agenda.data.AgendaItem
 import app.pane.agenda.data.OwnEvent
 import app.pane.agenda.data.Task
 import app.pane.agenda.remind.CalendarWatch
+import app.pane.agenda.remind.CallWatch
 import app.pane.agenda.remind.Notifier
 import app.pane.agenda.ui.Actions
 import app.pane.agenda.ui.AgendaTheme
@@ -102,8 +103,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Agenda.get(this).changed()
-        val app = applicationContext
-        Thread { runCatching { app.pane.agenda.remind.CallWatch.scan(app) } }.start()
+        val ctx = applicationContext
+        Thread { runCatching { CallWatch.scan(ctx) } }.start()
     }
 
     private fun readIntent(i: Intent?) {
