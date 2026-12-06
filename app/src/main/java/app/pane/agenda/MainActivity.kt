@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
         var epicSheet by remember { mutableStateOf(false) }
         var editingEpic by remember { mutableStateOf<Task?>(null) }
         var followUpFor by remember { mutableStateOf<Task?>(null) }
+        var viewingEvent by remember { mutableStateOf<AgendaItem.EventItem?>(null) }
 
         // The header's title shrinks as the content scrolls up.
         val maxPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -247,21 +249,7 @@ class MainActivity : ComponentActivity() {
         val actions = Actions(
             toggle = { toggle(it) },
             openTask = { editingTask = it },
-            openEvent = { e: AgendaItem.EventItem ->
-                val ownId = e.ownId
-                val calId = e.calendarEventId
-                if (ownId != null) {
-                    scope.launch { editingEvent = withContext(Dispatchers.IO) { agenda.db.event(ownId) } }
-                } else if (calId != null) {
-                    runCatching {
-                        startActivity(
-                            Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, calId))
-                                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.start)
-                                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end)
-                        )
-                    }
-                }
-            },
+            openEvent = { e: AgendaItem.EventItem -> viewingEvent = e },
             moveToToday = { t -> scope.launch(Dispatchers.IO) { agenda.moveToToday(t.id) } },
             moveToTomorrow = { t ->
                 scope.launch {
@@ -281,7 +269,7 @@ class MainActivity : ComponentActivity() {
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             AnimatedContent(targetState = screen, label = "screen") { s ->
-                Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                     when (s) {
                         Screen.MAIN -> Column(Modifier.fillMaxSize()) {
                             val today = java.time.LocalDate.now()
@@ -313,7 +301,13 @@ class MainActivity : ComponentActivity() {
                             onEdit = { editingEpic = it; epicSheet = true },
                             onNewTask = { editingTask = it },
                             onNewEvent = { editingEvent = it },
-                            onOpenEvent = { editingEvent = it },
+                            onOpenEvent = { ev ->
+                                viewingEvent = AgendaItem.EventItem(
+                                    key = "own:${ev.id}", title = ev.title, start = ev.start, end = ev.end, allDay = ev.allDay,
+                                    location = ev.location, color = 0, calendarName = "Agenda", ownId = ev.id, calendarEventId = null,
+                                    day = java.time.Instant.ofEpochMilli(ev.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate(),
+                                )
+                            },
                         )
                     }
                 }
@@ -394,6 +388,16 @@ class MainActivity : ComponentActivity() {
             editingEpic = null
         }
         editingEvent?.let { e -> EventSheet(agenda, e) { editingEvent = null } }
+        viewingEvent?.let { e ->
+            androidx.compose.runtime.key(e.key) {
+                app.pane.agenda.ui.EventViewSheet(
+                    agenda, e,
+                    onDone = { viewingEvent = null },
+                    onEdit = { editingEvent = it },
+                    onOpenEpic = { openEpic(it) },
+                )
+            }
+        }
     }
 
     companion object {

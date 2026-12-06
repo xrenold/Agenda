@@ -163,17 +163,29 @@ fun TaskTree(
     depth: Int = 0, showPath: Boolean = false,
 ) {
     val kids = tree.children(t.id)
-    val expanded = open[t.id] ?: (depth < 1)
+    // Two levels open by default; deeper ones fold, showing how many are tucked away.
+    val expanded = open[t.id] ?: (depth < 2)
     Box(Modifier.padding(start = (20 * depth).dp)) {
         RowFor(t, tree, a, showPath = showPath && depth == 0, trailing = if (kids.isNotEmpty()) {
             {
-                IconButton(onClick = { open[t.id] = !expanded }) {
-                    Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Fold" else "Unfold", tint = colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!expanded) HiddenBadge(tree.descendants(t.id).size)
+                    IconButton(onClick = { open[t.id] = !expanded }) {
+                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Fold" else "Unfold", tint = colors.onSurfaceVariant)
+                    }
                 }
             }
         } else null)
     }
     if (expanded) kids.forEach { c -> androidx.compose.runtime.key(c.id) { TaskTree(c, tree, a, open, depth + 1) } }
+}
+
+/** "+5": how many subtasks are folded away under a task. */
+@Composable
+fun HiddenBadge(n: Int) {
+    Box(
+        Modifier.background(colors.secondaryContainer, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+    ) { Text("+$n", style = Type.tiny, color = colors.onSecondaryContainer) }
 }
 
 /** A ring with the percentage in the middle. */

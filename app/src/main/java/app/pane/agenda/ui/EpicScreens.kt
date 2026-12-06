@@ -554,15 +554,16 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 )
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .border(1.dp, colors.outline, RoundedCornerShape(12.dp))
-                            .clickable { pickDate = true }
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Text("Date", style = Type.small, color = colors.onSurfaceVariant)
-                        Text(date.format(DateTimeFormatter.ofPattern("EEE dd/MM/yyyy", Locale.getDefault())), style = Type.body, color = colors.onSurface)
+                    // A read-only field, so it lines up with Place; tapping anywhere on it opens the picker.
+                    Box(Modifier.weight(1f)) {
+                        OutlinedTextField(
+                            value = date.format(DateTimeFormatter.ofPattern("EEE dd/MM/yy", Locale.getDefault())),
+                            onValueChange = {}, readOnly = true, label = { Text("Date") },
+                            leadingIcon = { Icon(Icons.Rounded.CalendarToday, null) },
+                            textStyle = Type.body, singleLine = true, shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Box(Modifier.matchParentSize().padding(top = 8.dp).clickable { pickDate = true })
                     }
                     OutlinedTextField(
                         value = place, onValueChange = { place = it }, label = { Text("Place") },

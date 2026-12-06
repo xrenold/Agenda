@@ -33,7 +33,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
@@ -375,6 +380,46 @@ internal fun Chevron() = Icon(Icons.Rounded.ChevronRight, null, tint = colors.on
 
 // ---- Task ----
 
+/** A subtask with its own subtasks below it, indented; deeper levels fold to a "+N". */
+@Composable
+private fun SubtaskTree(
+    c: Task, tree: Tree, depth: Int, open: androidx.compose.runtime.snapshots.SnapshotStateMap<Long, Boolean>,
+    onToggle: (Task) -> Unit, onOpen: (Task) -> Unit,
+) {
+    val kids = tree.children(c.id)
+    val expanded = open[c.id] ?: (depth < 1)
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpen(c) }.padding(start = (20 * depth).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RoundCheck(c.done, "Mark ${c.title} done", error = c.isOverdue()) { onToggle(c) }
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(
+                c.title, style = Type.body,
+                color = if (c.done) colors.onSurfaceVariant else colors.onSurface,
+                textDecoration = if (c.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+            )
+            val bits = buildList {
+                if (c.done) add("Done") else dueText(c).takeIf { it.isNotEmpty() }?.let { add(it) }
+                if (kids.isNotEmpty()) tree.progress(c.id).let { (d, n) -> add("$d/$n done") }
+            }
+            if (bits.isNotEmpty()) Text(bits.joinToString("  ·  "), style = Type.small, color = colors.onSurfaceVariant)
+        }
+        if (kids.isNotEmpty()) {
+            if (!expanded) HiddenBadge(tree.descendants(c.id).size)
+            IconButton(onClick = { open[c.id] = !expanded }) {
+                Icon(
+                    if (expanded) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
+                    if (expanded) "Fold" else "Unfold", tint = colors.onSurfaceVariant,
+                )
+            }
+        } else {
+            Chevron()
+        }
+    }
+    if (expanded) kids.forEach { k -> androidx.compose.runtime.key(k.id) { SubtaskTree(k, tree, depth + 1, open, onToggle, onOpen) } }
+}
+
 /** Digits only, for rupee fields. */
 internal fun digits(s: String) = s.filter { it.isDigit() }.take(12)
 
@@ -621,22 +666,10 @@ fun TaskSheet(
                             ProgressBar(done.toFloat() / kids.size, Modifier.width(64.dp))
                         }
                     }
+                    val openMap = remember(task.id) { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
                     kids.forEach { c ->
-                        Row(Modifier.fillMaxWidth().clickable { if (title.isNotBlank()) save(); onOpenTask(c) }, verticalAlignment = Alignment.CenterVertically) {
-                            RoundCheck(c.done, "Mark ${c.title} done", error = c.isOverdue()) { onToggle(c) }
-                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                                Text(
-                                    c.title, style = Type.body,
-                                    color = if (c.done) colors.onSurfaceVariant else colors.onSurface,
-                                    textDecoration = if (c.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                                )
-                                val bits = buildList {
-                                    if (c.done) add("Done") else dueText(c).takeIf { it.isNotEmpty() }?.let { add(it) }
-                                    if (tree.hasChildren(c.id)) tree.progress(c.id).let { (d, n) -> add("$d/$n") }
-                                }
-                                if (bits.isNotEmpty()) Text(bits.joinToString("  ·  "), style = Type.small, color = colors.onSurfaceVariant)
-                            }
-                            Chevron()
+                        androidx.compose.runtime.key(c.id) {
+                            SubtaskTree(c, tree, 0, openMap, onToggle) { if (title.isNotBlank()) save(); onOpenTask(it) }
                         }
                     }
                     OutlinedTextField(
@@ -781,4 +814,118 @@ fun EventSheet(agenda: Agenda, event: OwnEvent, onDone: () -> Unit) {
         val m = Duration.between(start, t).toMinutes()
         lengthMin = if (m > 0) m else m + 24 * 60
     }, { pickEnd = false })
+}
+
+// ---- Event view ----
+
+/** An event as Agenda shows it: read first, with Edit (Agenda's own) or Open in Calendar (phone calendars). */
+@Composable
+fun EventViewSheet(
+    agenda: Agenda,
+    e: app.pane.agenda.data.AgendaItem.EventItem,
+    onDone: () -> Unit,
+    onEdit: (OwnEvent) -> Unit,
+    onOpenEpic: (Task) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val zone = ZoneId.systemDefault()
+    val own = remember(e.ownId) { e.ownId?.let { agenda.db.event(it) } }
+    val epic = remember(own?.epicId) { own?.epicId?.let { agenda.db.task(it) } }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val start = Instant.ofEpochMilli(e.start).atZone(zone)
+    val end = Instant.ofEpochMilli(e.end).atZone(zone)
+    val bar = if (e.color != 0) androidx.compose.ui.graphics.Color(e.color) else colors.primary
+
+    SheetFrame(onDone) {
+        Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding()) {
+            Row(verticalAlignment = Alignment.Top) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.padding(top = 8.dp).size(14.dp).background(bar, RoundedCornerShape(4.dp))
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(e.title, style = Type.headline, color = colors.onSurface)
+            }
+            Spacer(Modifier.height(12.dp))
+            val dayText = start.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault()))
+            val timeText = if (e.allDay) "All day" else {
+                val mins = java.time.Duration.between(start, end).toMinutes()
+                val len = if (mins % 60 == 0L) "${mins / 60} h" else if (mins > 60) "${mins / 60} h ${mins % 60} min" else "$mins min"
+                "${start.format(TIME)} – ${end.format(TIME)}  ($len)"
+            }
+            ListRow(dayText, timeText, Icons.Rounded.CalendarToday)
+            if (e.location.isNotBlank()) {
+                ListRow(e.location, "Open in Maps", Icons.Rounded.LocationOn, {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(e.location)))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                })
+            }
+            ListRow(if (own != null) "Agenda" else e.calendarName, if (own != null) "Made in Agenda" else "Phone calendar", Icons.Rounded.Event)
+            if (own != null && !own.allDay) {
+                val r = own.remindMinutes
+                ListRow(
+                    when {
+                        r < 0 -> "No reminder"
+                        r == 0 -> "Reminder at the start"
+                        r % 1440 == 0 -> "Reminder ${r / 1440} day before"
+                        r % 60 == 0 -> "Reminder ${r / 60} h before"
+                        else -> "Reminder $r min before"
+                    },
+                    null, Icons.Rounded.Notifications,
+                )
+            }
+            if (epic != null) {
+                ListRow("Part of ${epic.title}", "Open the epic", Icons.Rounded.Favorite, { onDone(); onOpenEpic(epic) }) { Chevron() }
+            }
+            if (own != null && own.notes.isNotBlank()) {
+                Text("Notes", style = Type.label, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp))
+                Text(own.notes, style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+            }
+            HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(top = 8.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (own != null) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Rounded.Delete, null, tint = colors.error, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Delete", style = Type.label, color = colors.error)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { onDone(); onEdit(own) }, modifier = Modifier.height(48.dp)) {
+                        Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Edit", style = Type.label)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = {
+                        e.calendarEventId?.let { id ->
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, id),
+                                    )
+                                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.start)
+                                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, e.end)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                        onDone()
+                    }, modifier = Modifier.height(48.dp)) { Text("Open in Calendar", style = Type.label) }
+                }
+            }
+        }
+    }
+    if (confirmDelete && own != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${own.title}?") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; agenda.deleteEvent(own.id); onDone() }) { Text("Delete", color = colors.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
 }
