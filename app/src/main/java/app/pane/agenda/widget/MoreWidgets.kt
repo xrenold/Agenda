@@ -475,8 +475,9 @@ object MoreWidgets {
     private fun drawDay(s: Snap, events: List<AgendaItem.EventItem>, tasks: List<Task>, pxW: Int, pxH: Int, d: Float): Bitmap {
         val bmp = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val ink = s.context.getColor(android.R.color.system_neutral1_50)
-        val accent = s.context.getColor(android.R.color.system_accent1_200)
+        // Fixed colours, so the strip reads on any tile or wallpaper.
+        val ink = Color.WHITE
+        val accent = 0xFFFFB4AB.toInt()
         fun a(color: Int, alpha: Int) = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
         val dayStart = s.today.atStartOfDay(s.zone).toInstant().toEpochMilli()
         fun minuteOf(ms: Long) = ((ms - dayStart) / 60_000L).toFloat()
@@ -491,7 +492,8 @@ object MoreWidgets {
         val bottom = pxH - labelH - 3 * d
         fun x(min: Float) = ((min - from) / (to - from)).coerceIn(0f, 1f) * pxW
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = a(ink, 22)
+        // A dark scrim under the strip keeps white blocks visible on light wallpapers.
+        p.color = a(Color.BLACK, 90)
         c.drawRoundRect(RectF(0f, top, pxW.toFloat(), bottom), 8 * d, 8 * d, p)
         val nowMin = minuteOf(s.now)
         // Hour lines and labels.
@@ -503,8 +505,10 @@ object MoreWidgets {
             val xx = x(m)
             p.color = a(ink, 30)
             c.drawRect(xx - 0.5f * d, top, xx + 0.5f * d, bottom, p)
-            p.color = a(ink, 150)
+            p.color = a(ink, 230)
+            p.setShadowLayer(4 * d, 0f, d, a(Color.BLACK, 180))
             c.drawText((m / 60).toInt().coerceAtMost(23).toString(), xx.coerceIn(6 * d, pxW - 6 * d), pxH - 2 * d, p)
+            p.clearShadowLayer()
             m += step
         }
         // Events in two lanes.
@@ -517,8 +521,7 @@ object MoreWidgets {
             laneEnds[lane] = x1
             val y = top + 3 * d + lane * laneH
             val past = e.end <= s.now
-            val col = if (e.color != 0) e.color else accent
-            p.color = a(col, if (past) 90 else 230)
+            p.color = a(ink, if (past) 110 else 235)
             c.drawRoundRect(RectF(x0 + d, y, x1 - d, y + laneH - 2 * d), 4 * d, 4 * d, p)
         }
         // Timed tasks: dots.
@@ -532,8 +535,8 @@ object MoreWidgets {
         }
         // The part of the day already gone, then now.
         if (nowMin > from) {
-            p.color = a(Color.BLACK, 70)
-            c.drawRect(0f, top, x(nowMin), bottom, p)
+            p.color = a(Color.BLACK, 60)
+            c.drawRoundRect(RectF(0f, top, x(nowMin), bottom), 8 * d, 8 * d, p)
         }
         if (nowMin in from..to) {
             val xx = x(nowMin)

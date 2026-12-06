@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="28dp" android:gravity="center_vertical" android:orientation="horizontal">
     <TextView android:id="@+id/time" android:layout_width="38dp" android:layout_height="wrap_content" android:fontFamily="@font/outfit_semibold"
-        android:textColor="@color/w_on" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+        android:textColor="@color/w_on" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
     <ImageView android:id="@+id/bar" android:layout_width="3dp" android:layout_height="16dp" android:layout_marginEnd="9dp" android:src="@drawable/w_bar_accent" android:contentDescription="" />
     <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical"
-        android:fontFamily="@font/outfit_regular" android:textColor="@color/w_on" android:textSize="14sp" android:singleLine="true" android:ellipsize="end" />
+        android:fontFamily="@font/outfit_medium" android:textColor="@color/w_on" android:textSize="14sp" android:singleLine="true" android:ellipsize="end" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
     <TextView android:id="@+id/meta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:maxWidth="96dp"
-        android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+        android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
 </LinearLayout>

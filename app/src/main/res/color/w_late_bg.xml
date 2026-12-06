@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Behind late pills: a dark scrim so the red stays legible -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:alpha="0.18" android:color="@android:color/system_accent3_200" />
+    <item android:color="#99000000" />
 </selector>

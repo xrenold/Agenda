@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Headers and highlights: white (weight and icons carry the emphasis) -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="@android:color/system_accent1_200" />
+    <item android:color="#FFFFFFFF" />
 </selector>

@@ -3,12 +3,12 @@
     <ImageView android:id="@+id/check" android:layout_width="26dp" android:layout_height="28dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingEnd="10dp"
         android:src="@drawable/ic_w_circle" android:contentDescription="Done" />
     <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical"
-        android:fontFamily="@font/outfit_regular" android:textColor="@color/w_on" android:textSize="14sp" android:singleLine="true" android:ellipsize="end" />
+        android:fontFamily="@font/outfit_medium" android:textColor="@color/w_on" android:textSize="14sp" android:singleLine="true" android:ellipsize="end" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
     <TextView android:id="@+id/late" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:background="@drawable/w_pill_late"
         android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingTop="1dp" android:paddingBottom="1dp"
-        android:fontFamily="@font/outfit_semibold" android:textColor="@color/w_late" android:textSize="11sp" android:visibility="gone" />
+        android:fontFamily="@font/outfit_semibold" android:textColor="@color/w_late" android:textSize="11sp" android:visibility="gone" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
     <TextView android:id="@+id/meta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:maxWidth="96dp"
-        android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" />
+        android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="12sp" android:singleLine="true" android:ellipsize="end" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
     <TextView android:id="@+id/action" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center_vertical" android:paddingStart="10dp" android:paddingEnd="2dp"
-        android:fontFamily="@font/outfit_semibold" android:textColor="@color/w_accent" android:textSize="12sp" android:visibility="gone" />
+        android:fontFamily="@font/outfit_semibold" android:textColor="@color/w_accent" android:textSize="12sp" android:visibility="gone" android:shadowColor="#B3000000" android:shadowRadius="6" android:shadowDx="0" android:shadowDy="1" />
 </LinearLayout>
