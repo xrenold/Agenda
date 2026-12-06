@@ -34,6 +34,51 @@ object Notifier {
 
     private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
+    /** A notification as the in-app list shows it. */
+    data class Logged(
+        val at: Long,
+        val kind: String,
+        val title: String,
+        val text: String,
+        val taskId: Long = 0,
+        val firm: Boolean = false,
+        val canMoveAll: Boolean = false,
+    )
+
+    private const val LOG_KEY = "notification_log"
+
+    /** Keeps the last 40 notifications for the in-app list. */
+    fun record(context: Context, entry: Logged) {
+        val sp = context.getSharedPreferences("agenda", Context.MODE_PRIVATE)
+        val arr = runCatching { org.json.JSONArray(sp.getString(LOG_KEY, "[]")) }.getOrDefault(org.json.JSONArray())
+        val out = org.json.JSONArray()
+        out.put(
+            org.json.JSONObject()
+                .put("at", entry.at).put("kind", entry.kind).put("title", entry.title).put("text", entry.text)
+                .put("task", entry.taskId).put("firm", entry.firm).put("moveAll", entry.canMoveAll)
+        )
+        for (i in 0 until minOf(arr.length(), 39)) out.put(arr.get(i))
+        sp.edit().putString(LOG_KEY, out.toString()).apply()
+    }
+
+    /** Newest first. */
+    fun history(context: Context): List<Logged> {
+        val sp = context.getSharedPreferences("agenda", Context.MODE_PRIVATE)
+        val arr = runCatching { org.json.JSONArray(sp.getString(LOG_KEY, "[]")) }.getOrDefault(org.json.JSONArray())
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Logged(
+                o.optLong("at"), o.optString("kind"), o.optString("title"), o.optString("text"),
+                o.optLong("task"), o.optBoolean("firm"), o.optBoolean("moveAll"),
+            )
+        }
+    }
+
+    fun clearHistory(context: Context) {
+        context.getSharedPreferences("agenda", Context.MODE_PRIVATE).edit().remove(LOG_KEY).apply()
+        context.getSystemService(NotificationManager::class.java).cancelAll()
+    }
+
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
@@ -115,6 +160,7 @@ object Notifier {
             .addAction(action(context, "Tomorrow", ActionReceiver.TOMORROW, t.id))
             .build()
         post(context, taskNotificationId(t.id), n)
+        record(context, Logged(System.currentTimeMillis(), "Reminder", t.title, text, t.id))
     }
 
     fun eventSoon(context: Context, e: AgendaItem.EventItem, minutesBefore: Int) {
@@ -141,6 +187,7 @@ object Notifier {
             .setShowWhen(true)
             .build()
         post(context, eventNotificationId(e.key), n)
+        record(context, Logged(System.currentTimeMillis(), "Event", e.title, text))
     }
 
     // ---- Check-ins ----
@@ -166,6 +213,7 @@ object Notifier {
             b.addAction(action(context, "Tomorrow", ActionReceiver.TOMORROW, t.id))
         }
         post(context, taskNotificationId(t.id), b.build())
+        record(context, Logged(System.currentTimeMillis(), "Check-in", m.title, m.text, t.id, firm = m.firm))
     }
 
     /** Several check-ins at once: one summary rather than a pile of notifications. */
@@ -181,6 +229,7 @@ object Notifier {
             .addAction(action(context, "Move all to tomorrow", ActionReceiver.MOVE_ALL))
             .build()
         post(context, ID_SUMMARY, n)
+        record(context, Logged(System.currentTimeMillis(), "Check-in", "${tasks.size} things are overdue", tasks.joinToString(", ") { it.title }, canMoveAll = true))
     }
 
     fun forgotten(context: Context, t: Task, days: Long) {
@@ -195,6 +244,7 @@ object Notifier {
             .addAction(action(context, "Not now", ActionReceiver.SNOOZE, t.id, 7 * 24 * 60))
             .build()
         post(context, taskNotificationId(t.id), n)
+        record(context, Logged(System.currentTimeMillis(), "Check-in", "Forgotten? ${t.title}", text, t.id))
     }
 
     // ---- Briefs ----
@@ -210,6 +260,7 @@ object Notifier {
             .setContentIntent(openApp(context))
             .build()
         post(context, ID_MORNING, n)
+        record(context, Logged(System.currentTimeMillis(), "Morning brief", title, lines.joinToString("\n")))
     }
 
     fun evening(context: Context, title: String, lines: List<String>, canMove: Boolean) {
@@ -222,5 +273,6 @@ object Notifier {
             .setContentIntent(openApp(context))
         if (canMove) b.addAction(action(context, "Move all to tomorrow", ActionReceiver.MOVE_ALL))
         post(context, ID_EVENING, b.build())
+        record(context, Logged(System.currentTimeMillis(), "Evening review", title, lines.joinToString("\n"), canMoveAll = canMove))
     }
 }

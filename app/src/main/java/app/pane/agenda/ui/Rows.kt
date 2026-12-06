@@ -1,142 +1,168 @@
 package app.pane.agenda.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pane.agenda.data.AgendaItem
+import app.pane.agenda.data.Repeat
 import app.pane.agenda.data.Task
-import app.pane.agenda.widget.Widgets
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
-@Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.lowercase(),
-        style = Metro.section,
-        color = Metro.Text,
-        modifier = modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp),
-    )
+/** "17:00", "Today", "Tomorrow 10:30", "Wed", "12 Dec". */
+fun dueText(t: Task, today: LocalDate = LocalDate.now()): String {
+    val d = t.dueDate ?: return ""
+    val time = t.dueTime?.format(TIME)
+    fun with(day: String) = if (time != null) "$day $time" else day
+    return when {
+        d == today -> time ?: "Today"
+        d == today.plusDays(1) -> with("Tomorrow")
+        d.isAfter(today) && d.isBefore(today.plusDays(7)) -> with(d.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())))
+        else -> d.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+    }
 }
 
-/** Metro's square tick box. */
-@Composable
-fun TickBox(checked: Boolean, onToggle: () -> Unit) {
-    val accent = Metro.accent()
-    Box(
-        Modifier
-            .size(44.dp)
-            .clickable(onClick = onToggle),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(22.dp)
-                .then(if (checked) Modifier.background(accent) else Modifier.border(2.dp, Metro.Text)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) Text("✓", color = Color.White, style = Metro.small)
+/** "Yesterday", "3 days late", "2 h late". */
+fun lateText(t: Task, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis()): String {
+    val d = t.dueDate ?: return ""
+    val days = today.toEpochDay() - d.toEpochDay()
+    return when {
+        days >= 2 -> "$days days late"
+        days == 1L -> "Yesterday"
+        else -> {
+            val hours = t.dueAt()?.let { (now - it) / 3_600_000L } ?: 0
+            if (hours >= 1) "$hours h late" else "Just now"
         }
     }
 }
 
 @Composable
-fun TaskRow(task: Task, today: LocalDate, onToggle: () -> Unit, onOpen: () -> Unit) {
+fun TaskRow(
+    task: Task,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+    onPrimary: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val late = task.isOverdue()
+    val done = task.done
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(start = 8.dp, end = 20.dp, top = 2.dp, bottom = 2.dp),
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(onClick = onOpen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TickBox(task.done, onToggle)
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                task.title,
-                style = Metro.body,
-                color = if (task.done) Metro.Dim else Metro.Text,
-                textDecoration = if (task.done) TextDecoration.LineThrough else null,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val meta = buildList {
-                if (!task.done) {
-                    if (late) add(Widgets.lateLabel(task, today)) else Widgets.dueLabel(task, today).takeIf { it.isNotEmpty() }?.let { add(it) }
-                }
-                if (task.notes.isNotBlank()) add(task.notes.lineSequence().first())
-            }.joinToString("  ·  ")
-            if (meta.isNotEmpty()) {
+        Box(Modifier.padding(end = 4.dp)) {
+            RoundCheck(done, "Mark ${task.title} done", error = late, onPrimary = onPrimary, onToggle = onToggle)
+        }
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    meta,
-                    style = Metro.small,
-                    color = if (late && !task.done) Metro.late() else Metro.Dim,
+                    task.title,
+                    style = Type.body,
+                    color = if (done) colors.onSurfaceVariant else if (onPrimary) colors.onPrimaryContainer else colors.onSurface,
+                    textDecoration = if (done) TextDecoration.LineThrough else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (task.important && !done) {
+                    Spacer(Modifier.width(8.dp))
+                    Dot(colors.tertiary)
+                }
+            }
+            val due = if (late) lateText(task) else dueText(task)
+            if (done || due.isNotEmpty() || task.repeat != Repeat.NONE) {
+                Row(
+                    Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val dim = if (onPrimary) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    when {
+                        done -> Text("Done", style = Type.small, color = dim)
+                        late -> LatePill(due, Icons.Rounded.History)
+                        due.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Schedule, null, tint = dim, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(due, style = Type.small, color = dim)
+                        }
+                    }
+                    if (task.repeat != Repeat.NONE && !done) {
+                        Icon(Icons.Rounded.Repeat, "Repeats", tint = dim, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
         }
-        if (task.important && !task.done) Text("!", style = Metro.section, color = Metro.accentLight())
+        trailing?.invoke()
     }
 }
 
+/** An event: time column, calendar colour bar, title, place and calendar. */
 @Composable
-fun EventRow(e: AgendaItem.EventItem, onOpen: () -> Unit) {
+fun EventRow(e: AgendaItem.EventItem, onOpen: () -> Unit, onPrimary: Boolean = false) {
     val zone = ZoneId.systemDefault()
-    val accent = Metro.accent()
-    val bar = if (e.color != 0) Color(e.color) else accent
+    val bar = if (e.color != 0) Color(e.color) else colors.primary
+    val text = if (onPrimary) colors.onPrimaryContainer else colors.onSurface
+    val dim = if (onPrimary) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clickable(onClick = onOpen)
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Start,
+            .padding(vertical = 8.dp)
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(4.dp).height(38.dp).background(bar))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.width(58.dp)) {
+        Column(Modifier.width(46.dp).padding(top = 2.dp), horizontalAlignment = Alignment.End) {
             if (e.allDay) {
-                Text("all day", style = Metro.small, color = Metro.Dim)
+                Text("All day", style = Type.smallBold, color = text, textAlign = TextAlign.End)
             } else {
-                Text(Instant.ofEpochMilli(e.start).atZone(zone).format(TIME), style = Metro.body, color = Metro.Text)
-                Text(Instant.ofEpochMilli(e.end).atZone(zone).format(TIME), style = Metro.small, color = Metro.Dim)
+                Text(Instant.ofEpochMilli(e.start).atZone(zone).format(TIME), style = Type.bodyMedium, color = text)
+                Text(Instant.ofEpochMilli(e.end).atZone(zone).format(TIME), style = Type.small, color = dim)
             }
         }
+        Box(Modifier.width(4.dp).fillMaxHeight().background(bar, RoundedCornerShape(2.dp)))
         Column(Modifier.weight(1f)) {
-            Text(e.title, style = Metro.body, color = Metro.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val meta = listOf(e.location, e.calendarName).filter { it.isNotBlank() }.joinToString("  ·  ")
-            Text(meta, style = Metro.small, color = Metro.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.title, style = Type.body, color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val meta = listOf(e.location, calendarLabel(e)).filter { it.isNotBlank() }.joinToString(" · ")
+            Text(meta, style = Type.small, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
 
-/** "today", "tomorrow", "tuesday 8 december". */
-fun dayTitle(d: LocalDate, today: LocalDate): String = when (d) {
-    today -> "today"
-    today.plusDays(1) -> "tomorrow"
-    else -> d.format(DateTimeFormatter.ofPattern("EEEE d MMMM")).lowercase()
-}
+fun calendarLabel(e: AgendaItem.EventItem): String =
+    if (e.ownId != null) "Agenda" else if (e.calendarName.contains("calendar", ignoreCase = true)) e.calendarName else "${e.calendarName} calendar"

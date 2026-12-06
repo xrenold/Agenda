@@ -162,6 +162,18 @@ class Agenda private constructor(context: Context) {
         updateTask(t.copy(dueDay = LocalDate.now().plusDays(1).toEpochDay()))
     }
 
+    /** Moves a task to today, keeping its time. */
+    fun moveToToday(id: Long) {
+        val t = db.task(id) ?: return
+        updateTask(t.copy(dueDay = LocalDate.now().toEpochDay()))
+    }
+
+    /** Puts a task back exactly as it was (for Undo). */
+    fun restore(task: Task) {
+        db.save(task)
+        changed()
+    }
+
     /** Moves every unfinished task due today or earlier to tomorrow. */
     fun moveAllToTomorrow(): Int {
         val today = LocalDate.now().toEpochDay()

@@ -1,0 +1,211 @@
+package app.pane.agenda.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+val colors: ColorScheme @Composable get() = MaterialTheme.colorScheme
+
+/** Date line, big title, bell and settings, and the Today / Tasks / Calendar switch. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainHeader(
+    overline: String,
+    title: String,
+    page: Int,
+    onPage: (Int) -> Unit,
+    onNotifications: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(start = 4.dp, top = 12.dp)) {
+                Text(overline, style = Type.overline, color = colors.onSurfaceVariant)
+                Text(title, style = Type.display, color = colors.onSurface, modifier = Modifier.padding(top = 4.dp))
+            }
+            IconButton(onClick = onNotifications) {
+                Icon(Icons.Rounded.Notifications, "Notifications", tint = colors.onSurfaceVariant)
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Rounded.Settings, "Settings", tint = colors.onSurfaceVariant)
+            }
+        }
+        val tabs = listOf("Today", "Tasks", "Calendar")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+            tabs.forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = page == i,
+                    onClick = { onPage(i) },
+                    shape = SegmentedButtonDefaults.itemShape(index = i, count = tabs.size),
+                    label = { Text(label, style = Type.label) },
+                )
+            }
+        }
+    }
+}
+
+/** Tonal 24dp card with an optional heading: icon, title, count. */
+@Composable
+fun SectionCard(
+    title: String?,
+    icon: ImageVector? = null,
+    count: Int? = null,
+    error: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val bg = if (error) colors.errorContainer.copy(alpha = 0.45f) else colors.surfaceContainer
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(bg, RoundedCornerShape(24.dp))
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+    ) {
+        if (title != null) {
+            Row(Modifier.defaultMinSize(minHeight = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, null, tint = if (error) colors.error else colors.primary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(title, style = Type.section, color = if (error) colors.error else colors.onSurface)
+                if (count != null) {
+                    Spacer(Modifier.width(8.dp))
+                    CountBadge(count, error)
+                }
+                Spacer(Modifier.weight(1f))
+                action?.invoke()
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+fun CountBadge(count: Int, error: Boolean = false) {
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+            .background(if (error) colors.error else colors.surfaceContainerHighest, CircleShape)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(count.toString(), style = Type.tiny, color = if (error) colors.onError else colors.onSurfaceVariant)
+    }
+}
+
+/** Round task checkbox: a 22dp circle in a 48dp target. */
+@Composable
+fun RoundCheck(checked: Boolean, label: String, error: Boolean = false, onPrimary: Boolean = false, onToggle: () -> Unit) {
+    val ring = when {
+        error -> colors.error
+        onPrimary -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
+    Box(
+        Modifier
+            .size(48.dp)
+            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(22.dp)
+                .then(
+                    if (checked) Modifier.background(colors.primary, CircleShape)
+                    else Modifier.border(2.dp, ring, CircleShape)
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) Icon(Icons.Rounded.Check, null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** The filled error pill for overdue labels: "↺ Yesterday". */
+@Composable
+fun LatePill(text: String, icon: ImageVector) {
+    Row(
+        Modifier
+            .height(24.dp)
+            .background(colors.error, CircleShape)
+            .padding(start = 6.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, tint = colors.onError, modifier = Modifier.size(16.dp))
+        Text(text, style = Type.smallBold, color = colors.onError)
+    }
+}
+
+/** Small circle dot for important tasks and calendars. */
+@Composable
+fun Dot(color: Color, size: Int = 8) {
+    Box(Modifier.size(size.dp).background(color, CircleShape))
+}
+
+/** A row in a sheet or settings: icon, title, subtitle, and something at the end. */
+@Composable
+fun ListRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .defaultMinSize(minHeight = 56.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.body, color = colors.onSurface)
+            if (subtitle != null) Text(subtitle, style = Type.small, color = colors.onSurfaceVariant)
+        }
+        trailing?.invoke()
+    }
+}
