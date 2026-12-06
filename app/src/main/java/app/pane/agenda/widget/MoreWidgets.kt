@@ -45,11 +45,7 @@ class OverdueWidget : AgendaWidgetBase()
 class WeekWidget : AgendaWidgetBase()
 class TomorrowWidget : AgendaWidgetBase()
 
-/**
- * The tile widgets beyond the agenda and task lists. Same rules as [Widgets]: the card is
- * `@android:id/background`, colours are Material You system colours (Pane repaints them to the
- * tile), type is Selawik, and the layout follows the tile's size.
- */
+/** The cards beyond the agenda and task lists, in the same compact style as [Widgets]. */
 object MoreWidgets {
 
     /** What the widgets show, read once per refresh. */
@@ -60,9 +56,13 @@ object MoreWidgets {
         val now = System.currentTimeMillis()
         val tree: Tree by lazy { agenda.tree() }
         val todays: List<AgendaItem> by lazy {
-            agenda.agenda(today, today).filterNot { it is AgendaItem.EventItem && !it.allDay && it.end <= now }
+            agenda.agenda(today, today)
+                .filterNot { it is AgendaItem.EventItem && !it.allDay && it.end <= now }
+                .filterNot { it is AgendaItem.TaskItem && (it.task.done || it.task.isExpect) }
         }
-        val tomorrows: List<AgendaItem> by lazy { agenda.agenda(today.plusDays(1), today.plusDays(1), includeOverdue = false) }
+        val tomorrows: List<AgendaItem> by lazy {
+            agenda.agenda(today.plusDays(1), today.plusDays(1), includeOverdue = false).filterNot { it is AgendaItem.TaskItem && it.task.isExpect }
+        }
         val week: List<AgendaItem> by lazy { agenda.agenda(today, today.plusDays(6), includeOverdue = false) }
         val open: List<Task> by lazy { agenda.openTasksSorted().filter { !it.isExpect } }
         val overdue: List<Task> by lazy { open.filter { it.isOverdue() } }
@@ -93,7 +93,7 @@ object MoreWidgets {
                 runCatching { manager.updateAppWidget(id, Widgets.responsive(manager, id) { w, h -> build(snap, w, h) }) }
             }
         }
-        // The timeline is a picture: draw it once, at the biggest size the tile is shown at.
+        // The timeline is a picture: draw it once, at the biggest size the card is shown at.
         manager.getAppWidgetIds(ComponentName(context, DayWidget::class.java)).forEach { id ->
             runCatching {
                 val (w, h) = largestSize(manager, id)
@@ -112,43 +112,38 @@ object MoreWidgets {
     }
 
     private fun pkg(s: Snap) = s.context.packageName
-    private fun dateShort(d: LocalDate) = d.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())).lowercase()
+    private fun dShort(d: LocalDate) = d.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
 
     // ---- Epic countdown ----
 
     private fun countdown(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_countdown)
+        val v = RemoteViews(pkg(s), R.layout.w_countdown)
         val epic = s.epics.firstOrNull()
         if (epic == null) {
-            v.setTextViewText(R.id.big, "")
-            v.setTextViewText(R.id.big_unit, "No epic yet")
-            v.setTextViewText(R.id.line1, "Plan something big: a wedding, a move, a trip")
+            Widgets.header(v, R.drawable.ic_w_flag, "Countdown", "")
+            v.setTextViewText(R.id.big, "—")
+            v.setTextViewText(R.id.big_unit, "no epic yet")
+            v.setViewVisibility(R.id.bar, View.GONE)
+            v.setTextViewText(R.id.line1, "Plan something big in Agenda")
             v.setViewVisibility(R.id.line2, View.GONE)
-            v.setViewVisibility(R.id.ring_box, View.GONE)
-            v.setTextViewText(R.id.label, "epics")
             v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0))
             return v
         }
         val days = ChronoUnit.DAYS.between(s.today, epic.dueDate)
-        v.setTextViewText(R.id.big, if (days == 0L) "today" else days.toString())
+        Widgets.header(v, R.drawable.ic_w_flag, epic.title, epic.dueDate?.let { dShort(it) } ?: "")
+        v.setTextViewText(R.id.big, if (days == 0L) "Today" else days.toString())
         v.setTextViewText(R.id.big_unit, if (days == 0L) "" else if (days == 1L) "day to go" else "days to go")
         val (done, total) = s.tree.progress(epic.id)
-        val pct = if (total == 0) 0 else done * 100 / total
-        v.setProgressBar(R.id.ring, 100, pct, false)
-        v.setTextViewText(R.id.ring_text, "$pct%")
-        v.setViewVisibility(R.id.ring_box, if (w < 120f) View.GONE else View.VISIBLE)
+        v.setProgressBar(R.id.bar, 1000, if (total == 0) 0 else done * 1000 / total, false)
+        v.setTextViewText(R.id.line1, if (total == 0) "No tasks yet" else "${done * 100 / total}% done · $done of $total")
         val slipping = s.tree.slipping(epic.id).size
         val week = s.tree.dueThisWeek(epic.id).size
-        v.setTextViewText(
-            R.id.line1,
-            listOfNotNull(if (slipping > 0) "$slipping slipping" else "on track", if (week > 0) "$week this week" else null).joinToString(" · "),
-        )
+        v.setViewVisibility(R.id.late, if (slipping > 0 && h >= 150f) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.late, "$slipping slipping" + if (week > 0) " · $week this week" else "")
         val nextTask = s.tree.descendants(epic.id).filter { !it.done && it.dueDay != null && !s.tree.hasChildren(it.id) }
             .minWithOrNull(compareBy({ it.dueDay }, { it.dueMinute ?: 1440 }))
-        v.setTextViewText(R.id.line2, nextTask?.let { "next: ${it.title} · ${dateShort(it.dueDate!!)}" } ?: "")
-        v.setViewVisibility(R.id.line1, if (h < 150f) View.GONE else View.VISIBLE)
-        v.setViewVisibility(R.id.line2, if (h < 150f || w < 240f || nextTask == null) View.GONE else View.VISIBLE)
-        v.setTextViewText(R.id.label, epic.title.lowercase())
+        v.setTextViewText(R.id.line2, nextTask?.let { "Next: ${it.title} · ${Widgets.dueLabel(it, s.today)}" } ?: "")
+        v.setViewVisibility(R.id.line2, if (nextTask != null && h >= 150f && (slipping == 0 || h >= 175f)) View.VISIBLE else View.GONE)
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0, epicId = epic.id))
         return v
     }
@@ -156,47 +151,65 @@ object MoreWidgets {
     // ---- Budget ----
 
     private fun budget(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_budget)
+        val v = RemoteViews(pkg(s), R.layout.w_budget)
         val epic = s.epics.firstOrNull { s.tree.budgetOn(it) }
+        v.removeAllViews(R.id.rows)
         if (epic == null) {
-            v.setTextViewText(R.id.big, "₹")
-            v.setTextViewText(R.id.big_unit, "No epic is tracking a budget")
+            Widgets.header(v, R.drawable.ic_w_wallet, "Budget", "")
+            v.setTextViewText(R.id.big, "—")
+            v.setTextViewText(R.id.big_unit, "")
             v.setViewVisibility(R.id.bar, View.GONE)
             v.setTextViewText(R.id.line1, "Turn on Track budget for an epic")
-            v.setTextViewText(R.id.label, "budget")
             v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0))
             return v
         }
         val m = s.tree.money(epic)
+        Widgets.header(v, R.drawable.ic_w_wallet, "Budget", epic.title)
         v.setTextViewText(R.id.big, rupeesShort(m.spent))
-        v.setTextViewText(R.id.big_unit, "of ${rupeesShort(m.planned)} spent")
+        v.setTextViewText(R.id.big_unit, "of ${rupeesShort(m.planned)}")
         val prog = if (m.planned <= 0) 0 else (m.spent * 1000 / m.planned).toInt().coerceIn(0, 1000)
         v.setProgressBar(R.id.bar, 1000, prog, false)
         v.setProgressBar(R.id.bar_over, 1000, prog, false)
         v.setViewVisibility(R.id.bar, if (m.over) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.bar_over, if (m.over) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.line1, if (m.over) "${rupeesShort(m.spent - m.planned)} over" else "${rupeesShort(m.planned - m.spent)} left")
-        // The section most over budget, if any.
-        val worst = s.tree.children(epic.id).filter { s.tree.budgetOn(it) }.map { it to s.tree.money(it) }
-            .filter { it.second.over }.maxByOrNull { it.second.spent - it.second.planned }
-        v.setViewVisibility(R.id.late, if (worst != null && h >= 150f) View.VISIBLE else View.GONE)
-        worst?.let { (t, wm) -> v.setTextViewText(R.id.late, "${t.title} over by ${rupeesShort(wm.spent - wm.planned)}") }
-        v.setTextViewText(R.id.label, "${epic.title.lowercase()} budget")
+        v.setTextViewText(
+            R.id.line1,
+            if (m.over) "${rupeesShort(m.spent - m.planned)} over budget"
+            else "${rupeesShort(m.planned - m.spent)} left" + if (m.planned > 0) " · ${m.spent * 100 / m.planned}% used" else "",
+        )
+        // Sections, most over (or most spent) first, as many as fit.
+        val room = ((h - 20f - 30f - 40f - 16f - 22f) / 22f).toInt()
+        s.tree.children(epic.id).filter { s.tree.budgetOn(it) }.map { it to s.tree.money(it) }
+            .filter { it.second.planned > 0 || it.second.spent > 0 }
+            .sortedWith(compareByDescending<Pair<Task, Tree.Money>> { it.second.over }.thenByDescending { it.second.spent })
+            .take(room.coerceAtLeast(0))
+            .forEach { (t, sm) ->
+                val r = RemoteViews(pkg(s), R.layout.w_row_money)
+                r.setTextViewText(R.id.title, t.title)
+                val text = "${rupeesShort(sm.spent)} / ${rupeesShort(sm.planned)}"
+                r.setViewVisibility(R.id.meta, if (sm.over) View.GONE else View.VISIBLE)
+                r.setViewVisibility(R.id.late, if (sm.over) View.VISIBLE else View.GONE)
+                r.setTextViewText(R.id.meta, text)
+                r.setTextViewText(R.id.late, text)
+                v.addView(R.id.rows, r)
+            }
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0, epicId = epic.id))
         return v
     }
 
     // ---- Next up (flips between faces) ----
 
-    private fun face(s: Snap, kicker: String, text: String, meta: String, label: String, count: String, page: Int, taskId: Long? = null): RemoteViews =
-        RemoteViews(pkg(s), R.layout.widget_face_inner).apply {
-            setTextViewText(R.id.face_kicker, kicker)
-            setTextViewText(R.id.face_text, text)
-            setTextViewText(R.id.face_meta, meta)
-            setViewVisibility(R.id.face_meta, if (meta.isEmpty()) View.GONE else View.VISIBLE)
-            setTextViewText(R.id.face_label, label)
-            setTextViewText(R.id.face_count, count)
-            setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, page, taskId))
+    private fun face(s: Snap, icon: Int, title: String, meta: String, body: String, sub: String, foot: String, page: Int, taskId: Long? = null): RemoteViews =
+        RemoteViews(pkg(s), R.layout.w_face).apply {
+            setImageViewResource(R.id.h_icon, icon)
+            setTextViewText(R.id.h_title, title)
+            setTextViewText(R.id.h_meta, meta)
+            setViewVisibility(R.id.h_add, View.GONE)
+            setTextViewText(R.id.title, body)
+            setTextViewText(R.id.meta, sub)
+            setViewVisibility(R.id.meta, if (sub.isEmpty()) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.foot, foot)
+            setOnClickPendingIntent(R.id.face, Widgets.openApp(s.context, page, taskId))
         }
 
     private fun startsAt(i: AgendaItem): Long? = when (i) {
@@ -210,40 +223,61 @@ object MoreWidgets {
             min <= 0 -> "now"
             min < 60 -> "in $min min"
             min < 180 -> "in ${min / 60} h ${min % 60} min"
-            else -> Instant.ofEpochMilli(at).atZone(zone).format(Widgets.TIME)
+            else -> "at " + Instant.ofEpochMilli(at).atZone(zone).format(Widgets.TIME)
         }
     }
 
     private fun nextUp(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_flipper)
+        val v = RemoteViews(pkg(s), R.layout.w_flip)
         v.removeAllViews(R.id.flipper)
-        val remaining = s.todays.filter { it !is AgendaItem.TaskItem || (!it.task.done && !it.task.isExpect) }
+        val remaining = s.todays
         val next = remaining.firstOrNull { (startsAt(it) ?: 0L) > s.now } ?: remaining.firstOrNull()
         var faces = 0
         if (next != null) {
             val at = startsAt(next)
-            val title = Widgets.titleOf(next)
-            val meta = when (next) {
-                is AgendaItem.EventItem -> next.location
-                is AgendaItem.TaskItem -> s.tree.pathLabel(next.task)
+            val sub = when (next) {
+                is AgendaItem.EventItem -> listOf(
+                    if (next.allDay) "all day" else Instant.ofEpochMilli(next.start).atZone(s.zone).format(Widgets.TIME) + "–" +
+                        Instant.ofEpochMilli(next.end).atZone(s.zone).format(Widgets.TIME),
+                    next.location,
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                is AgendaItem.TaskItem -> listOf(Widgets.dueLabel(next.task, s.today), s.tree.pathLabel(next.task)).filter { it.isNotBlank() }.joinToString(" · ")
             }
-            v.addView(R.id.flipper, face(s, if (at != null) "NEXT · ${inWords(at, s.now, s.zone).uppercase()}" else "TODAY", title, meta, "next up", remaining.size.toString(), 0, (next as? AgendaItem.TaskItem)?.task?.id))
+            val more = remaining.size - 1
+            v.addView(
+                R.id.flipper,
+                face(
+                    s, R.drawable.ic_w_bolt, "Next", if (at != null) inWords(at, s.now, s.zone) else "today",
+                    Widgets.titleOf(next), sub, if (more > 0) "$more more today" else "last thing today", 0,
+                    (next as? AgendaItem.TaskItem)?.task?.id,
+                ),
+            )
             faces++
         }
         if (s.overdue.isNotEmpty()) {
             val o = s.overdue.first()
             val more = s.overdue.size - 1
-            v.addView(R.id.flipper, face(s, "OVERDUE · ${Widgets.lateLabel(o, s.today).uppercase()}", o.title, if (more > 0) "+$more more" else "", "overdue", s.overdue.size.toString(), 1, o.id))
+            v.addView(
+                R.id.flipper,
+                face(s, R.drawable.ic_w_alert, "Overdue", Widgets.lateLabel(o, s.today), o.title, s.tree.pathLabel(o), if (more > 0) "+$more more overdue" else "", 1, o.id),
+            )
             faces++
         }
         if (s.waits.isNotEmpty()) {
             val e = s.waits.first()
-            v.addView(R.id.flipper, face(s, "WAITING ON", e.title, waitMeta(e, s), "waiting", s.waits.size.toString(), 1, e.id))
+            val more = s.waits.size - 1
+            v.addView(
+                R.id.flipper,
+                face(s, R.drawable.ic_w_hourglass, "Waiting on", waitMeta(e, s), e.title, e.contactName, if (more > 0) "+$more more" else "", 1, e.id),
+            )
             faces++
         }
         if (faces == 0) {
             val t = s.tomorrows.firstOrNull()
-            v.addView(R.id.flipper, face(s, "ALL CLEAR", "Nothing left today", t?.let { "tomorrow: " + Widgets.titleOf(it) } ?: "", "next up", "", 0))
+            v.addView(
+                R.id.flipper,
+                face(s, R.drawable.ic_w_check_big, "All clear", "", "Nothing left today", t?.let { "Tomorrow: " + Widgets.titleOf(it) } ?: "", "", 0),
+            )
         }
         return v
     }
@@ -253,54 +287,46 @@ object MoreWidgets {
         val late = e.isOverdue()
         val time = e.dueTime?.format(Widgets.TIME)
         return when {
-            late && d.isBefore(s.today) -> "expected " + Widgets.lateLabel(e, s.today).replace(" late", " ago")
-            late -> "expected by $time"
+            late && d.isBefore(s.today) -> Widgets.lateLabel(e, s.today).replace(" late", " ago")
+            late -> "was due $time"
             d == s.today -> if (time != null) "by $time" else "by today"
             d == s.today.plusDays(1) -> "by tomorrow"
-            else -> "by " + dateShort(d)
+            else -> "by " + dShort(d)
         }
     }
 
     // ---- Waiting on ----
 
     private fun waiting(s: Snap, w: Float, h: Float): RemoteViews {
-        if (Widgets.isFace(w)) {
-            val v = RemoteViews(pkg(s), R.layout.widget_face)
-            v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 1))
-            val e = s.waits.firstOrNull()
-            v.setTextViewText(R.id.face_text, e?.title ?: "Nobody to wait on")
-            v.setTextViewText(R.id.face_meta, e?.let { waitMeta(it, s) } ?: "")
-            v.setViewVisibility(R.id.face_meta, if (h < 130f || e == null) View.GONE else View.VISIBLE)
-            v.setTextViewText(R.id.face_label, "waiting on")
-            v.setTextViewText(R.id.face_count, if (s.waits.isEmpty()) "" else s.waits.size.toString())
-            return v
-        }
-        val v = RemoteViews(pkg(s), R.layout.widget_list)
+        val v = RemoteViews(pkg(s), R.layout.w_list)
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 1))
-        v.setTextViewText(R.id.title, "waiting on")
-        v.setTextViewText(R.id.subtitle, if (s.waits.isEmpty()) "" else s.waits.size.toString())
-        v.setOnClickPendingIntent(R.id.add, Widgets.quickAdd(s.context, false))
-        v.removeAllViews(R.id.rows)
-        val room = Widgets.rowsThatFit(h)
-        val shown = s.waits.take(if (s.waits.size > room) room - 1 else room)
-        shown.forEach { e ->
-            val r = RemoteViews(pkg(s), R.layout.widget_row_wait)
-            r.setTextViewText(R.id.row_title, e.title)
-            val late = e.isOverdue()
-            r.setViewVisibility(R.id.row_late, if (late) View.VISIBLE else View.GONE)
-            r.setTextViewText(R.id.row_late, if (late) waitMeta(e, s).removePrefix("expected ") else "")
-            r.setTextViewText(R.id.row_meta, if (late) "" else waitMeta(e, s))
-            r.setOnClickPendingIntent(R.id.check, ActionReceiver.pending(s.context, ActionReceiver.RECEIVED, e.id))
-            r.setOnClickPendingIntent(R.id.row_title, Widgets.openApp(s.context, 1, e.id))
-            if (e.followupId != null) {
-                r.setTextViewText(R.id.row_action, "followed up")
-            } else {
-                // Asks first: "Not yet" offers the follow-up in a notification.
-                r.setOnClickPendingIntent(R.id.row_action, ActionReceiver.pending(s.context, ActionReceiver.NOT_YET, e.id))
+        Widgets.header(v, R.drawable.ic_w_hourglass, "Waiting on", if (s.waits.isEmpty()) "" else s.waits.size.toString())
+        val narrow = Widgets.isNarrow(w)
+        Widgets.fill(v, s.context, Widgets.rowsThatFit(h), s.waits.map { e ->
+            {
+                RemoteViews(pkg(s), R.layout.w_row_task).apply {
+                    setImageViewResource(R.id.check, R.drawable.ic_w_hourglass_row)
+                    setTextViewText(R.id.title, e.title)
+                    val late = e.isOverdue()
+                    setViewVisibility(R.id.late, if (late) View.VISIBLE else View.GONE)
+                    setTextViewText(R.id.late, waitMeta(e, s))
+                    setTextViewText(R.id.meta, if (late) "" else waitMeta(e, s))
+                    setViewVisibility(R.id.meta, if (late || narrow) View.GONE else View.VISIBLE)
+                    // The hourglass says it happened; "not yet" offers a follow-up (asked in a notification).
+                    setOnClickPendingIntent(R.id.check, ActionReceiver.pending(s.context, ActionReceiver.RECEIVED, e.id))
+                    setOnClickPendingIntent(R.id.title, Widgets.openApp(s.context, 1, e.id))
+                    if (!narrow) {
+                        setViewVisibility(R.id.action, View.VISIBLE)
+                        if (e.followupId != null) {
+                            setTextViewText(R.id.action, "followed up")
+                        } else {
+                            setTextViewText(R.id.action, "not yet")
+                            setOnClickPendingIntent(R.id.action, ActionReceiver.pending(s.context, ActionReceiver.NOT_YET, e.id))
+                        }
+                    }
+                }
             }
-            v.addView(R.id.rows, r)
-        }
-        if (s.waits.size > shown.size) v.addView(R.id.rows, Widgets.label(s.context, "+${s.waits.size - shown.size} more"))
+        })
         v.setViewVisibility(R.id.empty, if (s.waits.isEmpty()) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.empty, "Nobody to wait on. Start a quick add with \"expect\".")
         return v
@@ -310,39 +336,39 @@ object MoreWidgets {
 
     /** The single most urgent task: overdue, then today's (important first), then the nearest, then important someday. */
     private fun pickOne(s: Snap): Task? {
-        val todayDay = s.today.toEpochDay()
-        val candidates = s.open
-        return candidates.filter { it.isOverdue() }.minByOrNull { it.dueAt() ?: Long.MAX_VALUE }
-            ?: candidates.filter { it.dueDay == todayDay }.sortedWith(compareBy({ !it.important }, { it.dueMinute ?: 1440 })).firstOrNull()
-            ?: candidates.filter { (it.dueDay ?: Long.MAX_VALUE) > todayDay }.minWithOrNull(compareBy({ it.dueDay }, { it.dueMinute ?: 1440 }))
-            ?: candidates.firstOrNull { it.important }
-            ?: candidates.firstOrNull()
+        val day = s.today.toEpochDay()
+        val c = s.open
+        return c.filter { it.isOverdue() }.sortedWith(compareBy({ !it.important }, { it.dueAt() ?: Long.MAX_VALUE })).firstOrNull()
+            ?: c.filter { it.dueDay == day }.sortedWith(compareBy({ !it.important }, { it.dueMinute ?: 1440 })).firstOrNull()
+            ?: c.filter { (it.dueDay ?: Long.MAX_VALUE) > day }.minWithOrNull(compareBy({ it.dueDay }, { it.dueMinute ?: 1440 }))
+            ?: c.firstOrNull { it.important }
+            ?: c.firstOrNull()
     }
 
     private fun oneThing(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_one)
+        val v = RemoteViews(pkg(s), R.layout.w_one)
         val t = pickOne(s)
-        v.setTextViewText(R.id.label, "one thing")
         if (t == null) {
-            v.setTextViewText(R.id.kicker, "ALL CLEAR")
+            Widgets.header(v, R.drawable.ic_w_star, "One thing", "")
             v.setTextViewText(R.id.title, "Nothing to do. Enjoy it.")
             v.setTextViewText(R.id.meta, "")
             v.setViewVisibility(R.id.check, View.GONE)
             v.setViewVisibility(R.id.late, View.GONE)
+            v.setViewVisibility(R.id.due, View.GONE)
             v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 1))
             return v
         }
+        val left = s.open.size - 1
+        Widgets.header(v, R.drawable.ic_w_star, "One thing", if (left > 0) "then $left more" else "")
+        v.setTextViewText(R.id.title, if (t.important) "${t.title} !" else t.title)
+        v.setTextViewText(R.id.meta, s.tree.pathLabel(t))
+        v.setViewVisibility(R.id.meta, if (s.tree.pathLabel(t).isEmpty()) View.GONE else View.VISIBLE)
         val late = t.isOverdue()
-        v.setTextViewText(R.id.kicker, when {
-            late -> "OVERDUE"
-            t.dueDay == s.today.toEpochDay() -> "TODAY"
-            t.dueDay != null -> "NEXT UP"
-            else -> "SOMEDAY"
-        } + if (t.important) " · IMPORTANT" else "")
-        v.setTextViewText(R.id.title, t.title)
-        v.setTextViewText(R.id.meta, if (late) s.tree.pathLabel(t) else listOf(Widgets.dueLabel(t, s.today), s.tree.pathLabel(t)).filter { it.isNotEmpty() }.joinToString(" · "))
         v.setViewVisibility(R.id.late, if (late) View.VISIBLE else View.GONE)
-        if (late) v.setTextViewText(R.id.late, Widgets.lateLabel(t, s.today))
+        v.setTextViewText(R.id.late, "Overdue · " + Widgets.lateLabel(t, s.today))
+        val due = Widgets.dueLabel(t, s.today)
+        v.setViewVisibility(R.id.due, if (!late && due.isNotEmpty()) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.due, due)
         v.setViewVisibility(R.id.check, View.VISIBLE)
         v.setOnClickPendingIntent(R.id.check, ActionReceiver.pending(s.context, ActionReceiver.TOGGLE, t.id))
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 1, t.id))
@@ -352,26 +378,12 @@ object MoreWidgets {
     // ---- Overdue ----
 
     private fun overdue(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_face)
-        val n = s.overdue.size
+        val v = RemoteViews(pkg(s), R.layout.w_list)
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 1))
-        if (n == 0) {
-            // Quiet when nothing's slipping.
-            v.setTextViewText(R.id.face_text, "")
-            v.setTextViewText(R.id.face_meta, "")
-            v.setViewVisibility(R.id.face_text, View.GONE)
-            v.setViewVisibility(R.id.face_meta, View.GONE)
-            v.setTextViewText(R.id.face_label, "nothing overdue")
-            v.setTextViewText(R.id.face_count, "")
-            return v
-        }
-        val first = s.overdue.first()
-        v.setViewVisibility(R.id.face_text, if (h < 100f) View.GONE else View.VISIBLE)
-        v.setTextViewText(R.id.face_text, first.title)
-        v.setTextViewText(R.id.face_meta, Widgets.lateLabel(first, s.today) + if (n > 1) " · +${n - 1} more" else "")
-        v.setViewVisibility(R.id.face_meta, if (h < 130f) View.GONE else View.VISIBLE)
-        v.setTextViewText(R.id.face_label, "overdue")
-        v.setTextViewText(R.id.face_count, n.toString())
+        Widgets.header(v, R.drawable.ic_w_alert, "Overdue", if (s.overdue.isEmpty()) "" else s.overdue.size.toString())
+        Widgets.fill(v, s.context, Widgets.rowsThatFit(h), s.overdue.map { t -> { Widgets.taskRow(s.context, t, s.today, s.tree) } })
+        v.setViewVisibility(R.id.empty, if (s.overdue.isEmpty()) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.empty, "Nothing overdue. Nice.")
         return v
     }
 
@@ -388,11 +400,11 @@ object MoreWidgets {
     )
 
     private fun week(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_week)
+        val v = RemoteViews(pkg(s), R.layout.w_week)
         val days = if (w < 240f) 4 else 7
         val byDay = s.week.groupBy { it.day }
-        v.setTextViewText(R.id.title, "week")
-        v.setTextViewText(R.id.subtitle, "${s.today.dayOfMonth}–${dateShort(s.today.plusDays((days - 1).toLong()))}")
+        val total = (0 until days).sumOf { byDay[s.today.plusDays(it.toLong())].orEmpty().size }
+        Widgets.header(v, R.drawable.ic_w_week, "Week", "$total planned")
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 2))
         COLS.forEachIndexed { i, ids ->
             val (col, wd, num, count, late) = ids
@@ -402,14 +414,14 @@ object MoreWidgets {
             }
             v.setViewVisibility(col, View.VISIBLE)
             val d = s.today.plusDays(i.toLong())
-            val items = byDay[d].orEmpty()
-            v.setTextViewText(wd, if (i == 0) "today" else d.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).lowercase())
+            val n = byDay[d].orEmpty().size
+            v.setTextViewText(wd, d.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())))
             v.setTextViewText(num, d.dayOfMonth.toString())
-            v.setTextViewText(count, if (items.isEmpty()) "·" else items.size.toString())
-            val overdueToday = if (i == 0) s.overdue.size else 0
-            v.setViewVisibility(late, if (overdueToday > 0) View.VISIBLE else View.GONE)
-            if (overdueToday > 0) v.setTextViewText(late, "$overdueToday late")
-            v.setInt(col, "setBackgroundResource", if (i == 0) R.drawable.day_today else 0)
+            v.setTextViewText(count, if (n == 0) "–" else n.toString())
+            val lateN = if (i == 0) s.overdue.size else 0
+            v.setViewVisibility(late, if (lateN > 0) View.VISIBLE else View.GONE)
+            if (lateN > 0) v.setTextViewText(late, "$lateN late")
+            v.setInt(col, "setBackgroundResource", if (i == 0) R.drawable.w_today_col else 0)
             v.setOnClickPendingIntent(col, Widgets.openApp(s.context, 2))
         }
         return v
@@ -420,29 +432,14 @@ object MoreWidgets {
     private fun tomorrow(s: Snap, w: Float, h: Float): RemoteViews {
         val evening = s.eveningMode
         val day = if (evening) s.today.plusDays(1) else s.today
-        val items = if (evening) s.tomorrows else s.todays.filter { it !is AgendaItem.TaskItem || !it.task.done }
-        val title = if (evening) "tomorrow" else "today"
-        if (Widgets.isFace(w)) {
-            val v = RemoteViews(pkg(s), R.layout.widget_face)
-            v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, if (evening) 2 else 0))
-            val first = items.firstOrNull()
-            v.setTextViewText(R.id.face_text, first?.let { Widgets.titleOf(it) } ?: if (evening) "Nothing planned yet" else "Nothing left today")
-            v.setTextViewText(R.id.face_meta, first?.let { Widgets.metaOf(it, s.zone, s.today) } ?: "")
-            v.setViewVisibility(R.id.face_meta, if (h < 130f || first == null) View.GONE else View.VISIBLE)
-            v.setTextViewText(R.id.face_label, "$title · ${day.format(Widgets.DAY).lowercase()}")
-            v.setTextViewText(R.id.face_count, if (items.isEmpty()) "" else items.size.toString())
-            return v
-        }
-        val v = RemoteViews(pkg(s), R.layout.widget_list)
+        val items = if (evening) s.tomorrows else s.todays
+        val v = RemoteViews(pkg(s), R.layout.w_list)
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, if (evening) 2 else 0))
-        v.setOnClickPendingIntent(R.id.add, Widgets.quickAdd(s.context, false))
-        v.setTextViewText(R.id.title, title)
-        v.setTextViewText(R.id.subtitle, day.format(Widgets.DAY).lowercase())
-        v.removeAllViews(R.id.rows)
-        val room = Widgets.rowsThatFit(h)
-        val shown = items.take(if (items.size > room) room - 1 else room)
-        shown.forEach { v.addView(R.id.rows, Widgets.rowFor(s.context, it, s.zone)) }
-        if (items.size > shown.size) v.addView(R.id.rows, Widgets.label(s.context, "+${items.size - shown.size} more"))
+        Widgets.header(
+            v, if (evening) R.drawable.ic_w_moon else R.drawable.ic_w_calendar,
+            if (evening) "Tomorrow" else "Today", day.format(Widgets.DAY), Widgets.quickAdd(s.context, false),
+        )
+        Widgets.fill(v, s.context, Widgets.rowsThatFit(h), items.map { item -> { Widgets.rowFor(s.context, item, s.zone, s.tree) } })
         v.setViewVisibility(R.id.empty, if (items.isEmpty()) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.empty, if (evening) "Nothing planned for tomorrow yet." else "Nothing left for today.")
         return v
@@ -451,22 +448,25 @@ object MoreWidgets {
     // ---- Day at a glance ----
 
     private fun day(s: Snap, w: Float, h: Float): RemoteViews {
-        val v = RemoteViews(pkg(s), R.layout.widget_image)
+        val v = RemoteViews(pkg(s), R.layout.w_day)
         v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0))
-        v.setTextViewText(R.id.title, "today")
-        v.setTextViewText(R.id.subtitle, s.today.format(Widgets.DAY).lowercase() + " · " + LocalTime.now().format(Widgets.TIME))
+        Widgets.header(v, R.drawable.ic_w_clock, "Today", s.today.format(Widgets.DAY) + " · now " + LocalTime.now().format(Widgets.TIME))
         val all = s.agenda.agenda(s.today, s.today, includeOverdue = false)
         val events = all.filterIsInstance<AgendaItem.EventItem>().filter { !it.allDay }
         val tasks = all.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute != null }
-        val next = (events.map { Widgets.titleOf(it) to it.start } + tasks.filter { !it.done }.map { it.title to (it.dueAt() ?: 0L) })
+        val next = (events.map { it.title to it.start } + tasks.filter { !it.done }.map { it.title to (it.dueAt() ?: 0L) })
             .filter { it.second > s.now }.minByOrNull { it.second }
         v.setTextViewText(
             R.id.line1,
-            next?.let { "next: " + Instant.ofEpochMilli(it.second).atZone(s.zone).format(Widgets.TIME) + "  " + it.first } ?: "nothing more today",
+            when {
+                next != null -> Instant.ofEpochMilli(next.second).atZone(s.zone).format(Widgets.TIME) + "  " + next.first
+                events.isEmpty() && tasks.isEmpty() -> "Nothing timed today"
+                else -> "Nothing more today"
+            },
         )
         val density = s.context.resources.displayMetrics.density
-        val pxW = ((w - 20f) * density).toInt().coerceIn(120, 1400)
-        val pxH = ((h - 80f) * density).toInt().coerceIn((28 * density).toInt(), (220 * density).toInt())
+        val pxW = ((w - 24f) * density).toInt().coerceIn(120, 1400)
+        val pxH = ((h - 20f - 30f - 26f) * density).toInt().coerceIn((24 * density).toInt(), (200 * density).toInt())
         v.setImageViewBitmap(R.id.image, drawDay(s, events, tasks, pxW, pxH, density))
         return v
     }
@@ -475,74 +475,70 @@ object MoreWidgets {
     private fun drawDay(s: Snap, events: List<AgendaItem.EventItem>, tasks: List<Task>, pxW: Int, pxH: Int, d: Float): Bitmap {
         val bmp = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val ink = s.context.getColor(android.R.color.system_accent1_10)
-        fun withAlpha(a: Int) = Color.argb(a, Color.red(ink), Color.green(ink), Color.blue(ink))
+        val ink = s.context.getColor(android.R.color.system_neutral1_50)
+        val accent = s.context.getColor(android.R.color.system_accent1_200)
+        fun a(color: Int, alpha: Int) = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
         val dayStart = s.today.atStartOfDay(s.zone).toInstant().toEpochMilli()
         fun minuteOf(ms: Long) = ((ms - dayStart) / 60_000L).toFloat()
-        // Show 8:00 to 22:00, stretched to fit anything earlier or later.
         var from = 8 * 60f
         var to = 22 * 60f
         events.forEach { from = minOf(from, minuteOf(it.start)); to = maxOf(to, minuteOf(it.end)) }
         tasks.forEach { t -> t.dueMinute?.let { from = minOf(from, it.toFloat()); to = maxOf(to, it.toFloat() + 30) } }
-        from = (from / 60f).toInt() * 60f
-        to = kotlin.math.ceil(to / 60f) * 60f
-        to = minOf(to, 24 * 60f)
-        from = maxOf(from, 0f)
-        val labelH = 12 * d
-        val trackTop = 2 * d
-        val trackBottom = pxH - labelH - 4 * d
+        from = maxOf(0f, (from / 60f).toInt() * 60f)
+        to = minOf(24 * 60f, kotlin.math.ceil(to / 60f) * 60f)
+        val labelH = 13 * d
+        val top = 2 * d
+        val bottom = pxH - labelH - 3 * d
         fun x(min: Float) = ((min - from) / (to - from)).coerceIn(0f, 1f) * pxW
-
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        // Track.
-        p.color = withAlpha(40)
-        c.drawRoundRect(RectF(0f, trackTop, pxW.toFloat(), trackBottom), 6 * d, 6 * d, p)
-        // The part of the day already gone.
+        p.color = a(ink, 22)
+        c.drawRoundRect(RectF(0f, top, pxW.toFloat(), bottom), 8 * d, 8 * d, p)
         val nowMin = minuteOf(s.now)
-        if (nowMin > from) {
-            p.color = withAlpha(28)
-            c.drawRoundRect(RectF(0f, trackTop, x(nowMin), trackBottom), 6 * d, 6 * d, p)
-        }
-        // Hour marks and labels.
+        // Hour lines and labels.
         p.textSize = 10 * d
         p.textAlign = Paint.Align.CENTER
         val step = if (to - from > 12 * 60) 180 else 120
-        var m = (kotlin.math.ceil(from / step) * step)
+        var m = kotlin.math.ceil(from / step) * step
         while (m <= to) {
             val xx = x(m)
-            p.color = withAlpha(60)
-            c.drawRect(xx - 0.5f * d, trackBottom - 4 * d, xx + 0.5f * d, trackBottom, p)
-            p.color = withAlpha(170)
-            val label = LocalTime.of((m / 60).toInt().coerceAtMost(23), 0).format(DateTimeFormatter.ofPattern("H"))
-            c.drawText(label, xx.coerceIn(6 * d, pxW - 6 * d), pxH - 2 * d, p)
+            p.color = a(ink, 30)
+            c.drawRect(xx - 0.5f * d, top, xx + 0.5f * d, bottom, p)
+            p.color = a(ink, 150)
+            c.drawText((m / 60).toInt().coerceAtMost(23).toString(), xx.coerceIn(6 * d, pxW - 6 * d), pxH - 2 * d, p)
             m += step
         }
-        // Events: two lanes so overlaps stay readable.
-        val laneH = (trackBottom - trackTop - 8 * d) / 2f
+        // Events in two lanes.
+        val laneH = (bottom - top - 6 * d) / 2f
         val laneEnds = floatArrayOf(-1f, -1f)
         events.sortedBy { it.start }.forEach { e ->
             val x0 = x(minuteOf(e.start))
-            val x1 = maxOf(x(minuteOf(e.end)), x0 + 4 * d)
+            val x1 = maxOf(x(minuteOf(e.end)), x0 + 5 * d)
             val lane = if (x0 >= laneEnds[0]) 0 else 1
             laneEnds[lane] = x1
-            val top = trackTop + 4 * d + lane * laneH
-            p.color = if (e.end <= s.now) withAlpha(110) else withAlpha(230)
-            c.drawRoundRect(RectF(x0 + d, top, x1 - d, top + laneH - 2 * d), 4 * d, 4 * d, p)
+            val y = top + 3 * d + lane * laneH
+            val past = e.end <= s.now
+            val col = if (e.color != 0) e.color else accent
+            p.color = a(col, if (past) 90 else 230)
+            c.drawRoundRect(RectF(x0 + d, y, x1 - d, y + laneH - 2 * d), 4 * d, 4 * d, p)
         }
-        // Timed tasks: dots along the bottom of the track.
+        // Timed tasks: dots.
         tasks.forEach { t ->
             val xx = x(t.dueMinute!!.toFloat())
-            p.color = if (t.done) withAlpha(110) else withAlpha(255)
+            p.color = if (t.done) a(ink, 90) else a(ink, 240)
             p.style = if (t.done) Paint.Style.STROKE else Paint.Style.FILL
             p.strokeWidth = 1.5f * d
-            c.drawCircle(xx, trackBottom - 6 * d, 3 * d, p)
+            c.drawCircle(xx, bottom - 6 * d, 3 * d, p)
             p.style = Paint.Style.FILL
         }
-        // Now.
+        // The part of the day already gone, then now.
+        if (nowMin > from) {
+            p.color = a(Color.BLACK, 70)
+            c.drawRect(0f, top, x(nowMin), bottom, p)
+        }
         if (nowMin in from..to) {
             val xx = x(nowMin)
-            p.color = withAlpha(255)
-            c.drawRect(xx - d, 0f, xx + d, trackBottom + 2 * d, p)
+            p.color = accent
+            c.drawRect(xx - d, 0f, xx + d, bottom + 2 * d, p)
             c.drawCircle(xx, 3 * d, 3 * d, p)
         }
         return bmp

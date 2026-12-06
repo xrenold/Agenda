@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An Agenda widget card: its own surface (not a Pane tile background). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/w_card"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="10dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="28dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:id="@+id/h_icon" android:layout_width="16dp" android:layout_height="16dp" android:contentDescription="" />
+        <TextView android:id="@+id/h_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp"
+            android:fontFamily="@font/outfit_semibold" android:singleLine="true" android:ellipsize="end" android:textColor="@color/w_accent" android:textSize="13sp" />
+        <TextView android:id="@+id/h_meta" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:fontFamily="@font/outfit_regular" android:singleLine="true" android:ellipsize="end" android:textColor="@color/w_dim" android:textSize="12sp" />
+        <ImageView android:id="@+id/h_add" android:layout_width="28dp" android:layout_height="28dp" android:padding="5dp" android:src="@drawable/ic_w_add"
+            android:contentDescription="Add" android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="2dp" android:orientation="vertical" />
+    <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="13sp" android:includeFontPadding="false" android:visibility="gone" />
+</LinearLayout>
