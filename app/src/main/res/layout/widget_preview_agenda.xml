@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
+        <TextView style="@style/WText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:fontFamily="@font/selawik_light" android:text="today" android:textSize="24sp" />
+        <TextView style="@style/WText" android:layout_width="match_parent" android:layout_height="28dp"
+            android:gravity="center_vertical" android:text="10:00   Standup" android:textSize="15sp" />
+        <TextView style="@style/WText" android:layout_width="match_parent" android:layout_height="28dp"
+            android:gravity="center_vertical" android:text="☐   Pay electricity bill" android:textSize="15sp" />
+        <TextView style="@style/WText" android:layout_width="match_parent" android:layout_height="28dp"
+            android:gravity="center_vertical" android:text="17:30   Gym" android:textSize="15sp" />
+    </LinearLayout>
+</FrameLayout>

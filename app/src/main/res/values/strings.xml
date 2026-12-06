@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Agenda</string>
+    <string name="widget_agenda_desc">Today\'s events and tasks. Tick tasks off right here.</string>
+    <string name="widget_tasks_desc">Your open tasks, most urgent first.</string>
+    <string name="widget_agenda_label">Agenda: today</string>
+    <string name="widget_tasks_label">Agenda: tasks</string>
+</resources>
