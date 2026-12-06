@@ -456,11 +456,19 @@ object MoreWidgets {
         val tasks = all.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute != null }
         val next = (events.map { it.title to it.start } + tasks.filter { !it.done }.map { it.title to (it.dueAt() ?: 0L) })
             .filter { it.second > s.now }.minByOrNull { it.second }
+        // Tasks for today with no time (and overdue ones) aren't on the strip: say so underneath.
+        val untimed = s.todays.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute == null || it.isOverdue() }
+        val untimedLine = when (untimed.size) {
+            0 -> null
+            1 -> "To do: ${untimed[0].title}"
+            else -> "${untimed.size} to do · ${untimed[0].title}"
+        }
         v.setTextViewText(
             R.id.line1,
             when {
-                next != null -> Instant.ofEpochMilli(next.second).atZone(s.zone).format(Widgets.TIME) + "  " + next.first
-                events.isEmpty() && tasks.isEmpty() -> "Nothing timed today"
+                next != null -> Instant.ofEpochMilli(next.second).atZone(s.zone).format(Widgets.TIME) + "  " + next.first +
+                    if (untimed.isNotEmpty()) "  · +${untimed.size} to do" else ""
+                untimedLine != null -> untimedLine
                 else -> "Nothing more today"
             },
         )
