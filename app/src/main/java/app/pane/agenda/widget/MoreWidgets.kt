@@ -230,45 +230,42 @@ object MoreWidgets {
     private fun nextUp(s: Snap, w: Float, h: Float): RemoteViews {
         val v = RemoteViews(pkg(s), R.layout.w_flip)
         v.removeAllViews(R.id.flipper)
-        val remaining = s.todays
-        val next = remaining.firstOrNull { (startsAt(it) ?: 0L) > s.now } ?: remaining.firstOrNull()
         var faces = 0
-        if (next != null) {
-            val at = startsAt(next)
-            val sub = when (next) {
+        // Everything left today, in order: the next one first, then the rest, each on its own face.
+        val upcoming = s.todays.filter { (startsAt(it) ?: Long.MAX_VALUE) > s.now || startsAt(it) == null }
+        val ordered = upcoming.sortedBy { startsAt(it) ?: Long.MAX_VALUE }.take(8)
+        ordered.forEachIndexed { i, item ->
+            val at = startsAt(item)
+            val sub = when (item) {
                 is AgendaItem.EventItem -> listOf(
-                    if (next.allDay) "all day" else Instant.ofEpochMilli(next.start).atZone(s.zone).format(Widgets.TIME) + "–" +
-                        Instant.ofEpochMilli(next.end).atZone(s.zone).format(Widgets.TIME),
-                    next.location,
+                    if (item.allDay) "all day" else Instant.ofEpochMilli(item.start).atZone(s.zone).format(Widgets.TIME) + "–" +
+                        Instant.ofEpochMilli(item.end).atZone(s.zone).format(Widgets.TIME),
+                    item.location,
                 ).filter { it.isNotBlank() }.joinToString(" · ")
-                is AgendaItem.TaskItem -> listOf(Widgets.dueLabel(next.task, s.today), s.tree.pathLabel(next.task)).filter { it.isNotBlank() }.joinToString(" · ")
+                is AgendaItem.TaskItem -> listOf(Widgets.dueLabel(item.task, s.today), s.tree.pathLabel(item.task)).filter { it.isNotBlank() }.joinToString(" · ")
             }
-            val more = remaining.size - 1
             v.addView(
                 R.id.flipper,
                 face(
-                    s, R.drawable.ic_w_bolt, "Next", if (at != null) inWords(at, s.now, s.zone) else "today",
-                    Widgets.titleOf(next), sub, if (more > 0) "$more more today" else "last thing today", 0,
-                    (next as? AgendaItem.TaskItem)?.task?.id,
+                    s, R.drawable.ic_w_bolt, if (i == 0) "Next" else "Then",
+                    if (at != null) inWords(at, s.now, s.zone) else "today",
+                    Widgets.titleOf(item), sub, "${i + 1} of ${upcoming.size} today", 0,
+                    (item as? AgendaItem.TaskItem)?.task?.id,
                 ),
             )
             faces++
         }
-        if (s.overdue.isNotEmpty()) {
-            val o = s.overdue.first()
-            val more = s.overdue.size - 1
+        s.overdue.take(5).forEachIndexed { i, o ->
             v.addView(
                 R.id.flipper,
-                face(s, R.drawable.ic_w_alert, "Overdue", Widgets.lateLabel(o, s.today), o.title, s.tree.pathLabel(o), if (more > 0) "+$more more overdue" else "", 1, o.id),
+                face(s, R.drawable.ic_w_alert, "Overdue", Widgets.lateLabel(o, s.today), o.title, s.tree.pathLabel(o), "${i + 1} of ${s.overdue.size} overdue", 1, o.id),
             )
             faces++
         }
-        if (s.waits.isNotEmpty()) {
-            val e = s.waits.first()
-            val more = s.waits.size - 1
+        s.waits.take(4).forEachIndexed { i, e ->
             v.addView(
                 R.id.flipper,
-                face(s, R.drawable.ic_w_hourglass, "Waiting on", waitMeta(e, s), e.title, e.contactName, if (more > 0) "+$more more" else "", 1, e.id),
+                face(s, R.drawable.ic_w_hourglass, "Waiting on", waitMeta(e, s), e.title, e.contactName, "${i + 1} of ${s.waits.size} waiting", 1, e.id),
             )
             faces++
         }
@@ -454,24 +451,20 @@ object MoreWidgets {
         val all = s.agenda.agenda(s.today, s.today, includeOverdue = false)
         val events = all.filterIsInstance<AgendaItem.EventItem>().filter { !it.allDay }
         val tasks = all.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute != null }
-        val next = (events.map { it.title to it.start } + tasks.filter { !it.done }.map { it.title to (it.dueAt() ?: 0L) })
-            .filter { it.second > s.now }.minByOrNull { it.second }
-        // Tasks for today with no time (and overdue ones) aren't on the strip: say so underneath.
-        val untimed = s.todays.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute == null || it.isOverdue() }
-        val untimedLine = when (untimed.size) {
-            0 -> null
-            1 -> "To do: ${untimed[0].title}"
-            else -> "${untimed.size} to do · ${untimed[0].title}"
+        // Under the strip, cycle through what's left: timed things in order, then to-dos with no time.
+        val lines = ArrayList<String>()
+        (events.filter { it.end > s.now }.map { it.start to it.title } + tasks.filter { !it.done && !it.isOverdue() }.map { (it.dueAt() ?: 0L) to it.title })
+            .sortedBy { it.first }
+            .forEach { (at, title) ->
+                lines += (if (at <= s.now) "Now" else Instant.ofEpochMilli(at).atZone(s.zone).format(Widgets.TIME)) + "  " + title
+            }
+        s.todays.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute == null || it.isOverdue() }
+            .forEach { t -> lines += (if (t.isOverdue()) "Late  " else "To do  ") + t.title }
+        if (lines.isEmpty()) lines += "Nothing more today"
+        v.removeAllViews(R.id.lines)
+        lines.take(10).forEach { text ->
+            v.addView(R.id.lines, RemoteViews(pkg(s), R.layout.w_line).apply { setTextViewText(R.id.text, text) })
         }
-        v.setTextViewText(
-            R.id.line1,
-            when {
-                next != null -> Instant.ofEpochMilli(next.second).atZone(s.zone).format(Widgets.TIME) + "  " + next.first +
-                    if (untimed.isNotEmpty()) "  · +${untimed.size} to do" else ""
-                untimedLine != null -> untimedLine
-                else -> "Nothing more today"
-            },
-        )
         val density = s.context.resources.displayMetrics.density
         val pxW = ((w - 24f) * density).toInt().coerceIn(120, 1400)
         val pxH = ((h - 20f - 30f - 26f) * density).toInt().coerceIn((24 * density).toInt(), (200 * density).toInt())
