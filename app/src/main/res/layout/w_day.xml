@@ -24,5 +24,5 @@
     <ImageView android:id="@+id/image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="4dp"
         android:scaleType="fitXY" android:contentDescription="Today's timeline" />
     <ViewFlipper android:id="@+id/lines" android:layout_width="match_parent" android:layout_height="20dp" android:layout_marginTop="6dp"
-        android:autoStart="true" android:flipInterval="4000" android:inAnimation="@anim/w_in" android:outAnimation="@anim/w_out" />
+        android:autoStart="true" android:flipInterval="10000" android:inAnimation="@anim/w_in" android:outAnimation="@anim/w_out" />
 </LinearLayout>
