@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
@@ -470,6 +471,8 @@ fun TaskSheet(
     var pickTime by remember { mutableStateOf(false) }
     var newSub by remember(task.id) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Existing tasks open to read; Edit switches to the form.
+    var editing by remember(task.id) { mutableStateOf(task.id == 0L) }
     var who by remember(task.id) { mutableStateOf(Contacts.Person(task.contactName, task.contactPhones)) }
     val pickWho = rememberPersonPicker { who = it }
     val today = LocalDate.now()
@@ -496,7 +499,15 @@ fun TaskSheet(
         return if (isNew) agenda.addTask(t) else { agenda.updateTask(t); t.id }
     }
 
-    SheetFrame({ if (!isNew && title.isNotBlank()) save(); onDone() }) {
+    SheetFrame({ if (editing && !isNew && title.isNotBlank()) save(); onDone() }) {
+        if (!editing) {
+            TaskView(
+                agenda, live, tree, ancestors,
+                onOpenTask = onOpenTask, onOpenEpic = onOpenEpic, onToggle = onToggle, onNotYet = onNotYet,
+                onEdit = { editing = true }, onDelete = { if (kids.isNotEmpty()) confirmDelete = true else { agenda.deleteTask(task.id); onDone() } },
+                onDone = onDone,
+            )
+        } else {
         Column(Modifier.imePadding()) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 // Where it sits: Wedding › Food › …
@@ -695,6 +706,7 @@ fun TaskSheet(
                 { save(); onDone() },
             )
         }
+        }
     }
     if (pickDate) PickDate(date ?: today, { date = it }, { pickDate = false })
     if (pickTime) PickTime(time ?: LocalTime.of(9, 0), { time = it }, { pickTime = false })
@@ -814,6 +826,152 @@ fun EventSheet(agenda: Agenda, event: OwnEvent, onDone: () -> Unit) {
         val m = Duration.between(start, t).toMinutes()
         lengthMin = if (m > 0) m else m + 24 * 60
     }, { pickEnd = false })
+}
+
+// ---- Task view ----
+
+/** A task to read: what, when, where it sits, its subtasks; with quick actions and Edit. */
+@Composable
+private fun TaskView(
+    agenda: Agenda,
+    t: Task,
+    tree: Tree,
+    ancestors: List<Task>,
+    onOpenTask: (Task) -> Unit,
+    onOpenEpic: (Task) -> Unit,
+    onToggle: (Task) -> Unit,
+    onNotYet: (Task) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val today = LocalDate.now()
+    val kids = tree.children(t.id)
+    var newSub by remember(t.id) { mutableStateOf("") }
+    val openMap = remember(t.id) { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
+    Column(Modifier.imePadding()) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            if (ancestors.isNotEmpty()) {
+                FlowRow(Modifier.padding(bottom = 4.dp)) {
+                    ancestors.forEach { p ->
+                        Text(
+                            p.title, style = Type.label, color = colors.primary,
+                            modifier = Modifier
+                                .clickable { if (p.isEpic) onOpenEpic(p) else onOpenTask(p) }
+                                .padding(vertical = 6.dp)
+                                .align(Alignment.CenterVertically),
+                        )
+                        Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp).size(18.dp).align(Alignment.CenterVertically))
+                    }
+                }
+            }
+            // Title with its tick box (or hourglass for an expectation).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (t.isExpect && !t.done) {
+                    Icon(Icons.Rounded.HourglassTop, null, tint = colors.tertiary, modifier = Modifier.padding(end = 12.dp).size(26.dp))
+                } else {
+                    RoundCheck(t.done, "Mark ${t.title} done", error = t.isOverdue()) { onToggle(t) }
+                }
+                Text(
+                    t.title, style = Type.headline,
+                    color = if (t.done) colors.onSurfaceVariant else colors.onSurface,
+                    textDecoration = if (t.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    modifier = Modifier.weight(1f),
+                )
+                if (t.important && !t.done) Dot(colors.tertiary, 10)
+            }
+            // When.
+            val dateLine = when {
+                t.dueDate != null -> dayLabel(t.dueDate!!, today) + (t.dueTime?.let { " · ${it.format(TIME)}" } ?: "")
+                kids.isNotEmpty() -> "No date. It follows its subtasks."
+                else -> "Someday"
+            }
+            val dateSub = buildList {
+                if (t.isOverdue()) add(if (t.isExpect) "Expected " + lateText(t).lowercase().replace(" late", " ago") else "Overdue: " + lateText(t).lowercase())
+                t.relDays?.let { r -> add(relLabel(r) + (tree.epicOf(t)?.let { " ${it.title}" } ?: "")) }
+                if (t.repeat != Repeat.NONE && t.dueDate != null) add(repeatExplain(t.repeat, t.dueDate!!))
+            }.joinToString("\n").ifEmpty { null }
+            ListRow(if (t.isExpect) "By $dateLine" else dateLine, dateSub, Icons.Rounded.CalendarToday)
+            if (t.isExpect) {
+                ListRow(
+                    t.contactName.ifBlank { "No one picked" },
+                    if (t.contactPhones.isNotBlank()) t.contactPhones.split(',').first() else null,
+                    Icons.Rounded.Person,
+                )
+                t.followupId?.let { tree.byId[it] }?.let { f ->
+                    ListRow("Follow-up: ${f.title}", if (f.done) "Done" else dueText(f).ifEmpty { "Open" }, Icons.Rounded.ChevronRight, { onOpenTask(f) })
+                }
+            }
+            if (tree.budgetOn(t)) {
+                val m = tree.money(t)
+                ListRow(
+                    "${rupees(m.spent)} of ${rupees(m.planned)}",
+                    buildList {
+                        if (m.over) add("Over by ${rupees(m.spent - m.planned)}")
+                        else if (m.planned > 0) add("${rupees(m.planned - m.spent)} left")
+                        if (!tree.children(t.id).any { tree.budgetOn(it) }) add(if (t.paid) "Paid" else "Not paid")
+                    }.joinToString(" · ").ifEmpty { null },
+                    Icons.Rounded.Payments,
+                )
+            }
+            if (t.notes.isNotBlank()) {
+                Text(t.notes, style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            // Quick actions.
+            if (!t.done) {
+                FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onToggle(t); onDone() }) { Text(if (t.isExpect) "It happened" else "Done", style = Type.label) }
+                    if (t.isExpect && t.followupId == null) {
+                        androidx.compose.material3.OutlinedButton(onClick = { onNotYet(t); onDone() }) { Text("Not yet, follow up", style = Type.label) }
+                    }
+                    if (!t.isExpect && t.dueDay != today.plusDays(1).toEpochDay()) {
+                        androidx.compose.material3.OutlinedButton(onClick = { agenda.moveToTomorrow(t.id); onDone() }) { Text("Tomorrow", style = Type.label) }
+                    }
+                }
+            } else {
+                androidx.compose.material3.OutlinedButton(onClick = { onToggle(t) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Not done yet", style = Type.label) }
+            }
+            // Subtasks.
+            if (!t.isExpect) {
+                HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Subtasks", style = Type.section, color = colors.onSurface)
+                    if (kids.isNotEmpty()) {
+                        val (d, n) = tree.progress(t.id)
+                        Spacer(Modifier.width(8.dp))
+                        Text("$d/$n", style = Type.smallBold, color = colors.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        ProgressBar(d.toFloat() / n, Modifier.width(64.dp))
+                    }
+                }
+                kids.forEach { c -> androidx.compose.runtime.key(c.id) { SubtaskTree(c, tree, 0, openMap, onToggle, onOpenTask) } }
+                OutlinedTextField(
+                    value = newSub,
+                    onValueChange = { newSub = it },
+                    placeholder = { Text("Add subtask, e.g. \"tasting session 20 dec\"") },
+                    leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                    textStyle = Type.body, singleLine = true, shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (newSub.isNotBlank()) { agenda.addSubtask(t.id, newSub); newSub = "" } }),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                )
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(Modifier.fillMaxWidth().padding(12.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onDelete) {
+                Icon(Icons.Rounded.Delete, null, tint = colors.error, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Delete", style = Type.label, color = colors.error)
+            }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = onEdit, modifier = Modifier.height(48.dp)) {
+                Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Edit", style = Type.label)
+            }
+        }
+    }
 }
 
 // ---- Event view ----
