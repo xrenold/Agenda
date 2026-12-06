@@ -5,4 +5,22 @@
     <string name="widget_tasks_desc">Your open tasks, most urgent first.</string>
     <string name="widget_agenda_label">Agenda: today</string>
     <string name="widget_tasks_label">Agenda: tasks</string>
+    <string name="widget_countdown_desc">Countdown to your next epic, with progress and what is slipping.</string>
+    <string name="widget_countdown_label">Agenda: epic countdown</string>
+    <string name="widget_budget_desc">Your epic budget: spent against planned.</string>
+    <string name="widget_budget_label">Agenda: budget</string>
+    <string name="widget_nextup_desc">A live tile: what is next, then overdue, then who you are waiting on.</string>
+    <string name="widget_nextup_label">Agenda: next up</string>
+    <string name="widget_day_desc">Today as a timeline, with now marked.</string>
+    <string name="widget_day_label">Agenda: day at a glance</string>
+    <string name="widget_waiting_desc">Who and what you are waiting on.</string>
+    <string name="widget_waiting_label">Agenda: waiting on</string>
+    <string name="widget_one_desc">Just the one most urgent task, with a big tick box.</string>
+    <string name="widget_one_label">Agenda: one thing</string>
+    <string name="widget_overdue_desc">Lights up only when something is overdue.</string>
+    <string name="widget_overdue_label">Agenda: overdue</string>
+    <string name="widget_week_desc">This week at a glance: how much is on each day.</string>
+    <string name="widget_week_label">Agenda: week</string>
+    <string name="widget_tomorrow_desc">Today until your evening review, then tomorrow.</string>
+    <string name="widget_tomorrow_label">Agenda: today, then tomorrow</string>
 </resources>

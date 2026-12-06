@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:orientation="vertical">
+        <TextView android:id="@+id/face_kicker" style="@style/WText.Dim" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:fontFamily="@font/selawik_semibold" />
+        <TextView android:id="@+id/face_text" style="@style/WText" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:fontFamily="@font/selawik_semilight" android:maxLines="3" android:singleLine="false" android:textSize="17sp" />
+        <TextView android:id="@+id/face_meta" style="@style/WText.Dim" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textSize="13sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/face_label" style="@style/WText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|start" android:textSize="13sp" />
+    <TextView android:id="@+id/face_count" style="@style/WText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|end"
+        android:fontFamily="@font/selawik_light" android:textSize="34sp" />
+</FrameLayout>

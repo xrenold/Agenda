@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
     /** Set from a notification or widget: open this page / task. */
     private val openPage = mutableStateOf<Int?>(null)
     private val openTask = mutableStateOf<Long?>(null)
+    private val openEpicId = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -110,6 +111,10 @@ class MainActivity : ComponentActivity() {
 
     private fun readIntent(i: Intent?) {
         i ?: return
+        if (i.hasExtra(EXTRA_EPIC)) {
+            openEpicId.value = i.getLongExtra(EXTRA_EPIC, 0L).takeIf { it != 0L }
+            return
+        }
         if (i.hasExtra(EXTRA_PAGE)) openPage.value = i.getIntExtra(EXTRA_PAGE, 0)
         if (i.hasExtra(EXTRA_TASK)) {
             openTask.value = i.getLongExtra(EXTRA_TASK, 0L).takeIf { it != 0L }
@@ -245,6 +250,15 @@ class MainActivity : ComponentActivity() {
             editingTask = null
             screen = Screen.EPIC
         }
+
+        val epicToOpen by openEpicId
+        LaunchedEffect(epicToOpen) {
+            epicToOpen?.let { id ->
+                withContext(Dispatchers.IO) { agenda.db.task(id) }?.let { openEpic(it) }
+                openEpicId.value = null
+            }
+        }
+
 
         val actions = Actions(
             toggle = { toggle(it) },
@@ -403,5 +417,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PAGE = "page"
         const val EXTRA_TASK = "task_id"
+        const val EXTRA_EPIC = "epic_id"
     }
 }

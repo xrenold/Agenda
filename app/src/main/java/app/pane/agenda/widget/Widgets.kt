@@ -54,8 +54,8 @@ class TasksWidget : AppWidgetProvider() {
  */
 object Widgets {
     private val worker = Executors.newSingleThreadExecutor()
-    private val TIME = DateTimeFormatter.ofPattern("HH:mm")
-    private val DAY = DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())
+    internal val TIME = DateTimeFormatter.ofPattern("HH:mm")
+    internal val DAY = DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())
 
     private const val HEADER_DP = 44f
     private const val ROW_DP = 30f
@@ -70,6 +70,7 @@ object Widgets {
         val manager = AppWidgetManager.getInstance(context)
         val agendaIds = manager.getAppWidgetIds(ComponentName(context, AgendaWidget::class.java))
         val taskIds = manager.getAppWidgetIds(ComponentName(context, TasksWidget::class.java))
+        runCatching { MoreWidgets.refreshAll(context, manager) }
         if (agendaIds.isEmpty() && taskIds.isEmpty()) return
         val agenda = Agenda.get(context)
         val today = LocalDate.now()
@@ -94,7 +95,7 @@ object Widgets {
     }
 
     /** One layout per size the launcher may show the widget at. */
-    private fun responsive(manager: AppWidgetManager, id: Int, build: (Float, Float) -> RemoteViews): RemoteViews {
+    internal fun responsive(manager: AppWidgetManager, id: Int, build: (Float, Float) -> RemoteViews): RemoteViews {
         val options = manager.getAppWidgetOptions(id)
         @Suppress("DEPRECATION")
         val sizes: List<SizeF> = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
@@ -110,22 +111,23 @@ object Widgets {
         return RemoteViews(sizes.associateWith { build(it.width, it.height) })
     }
 
-    private fun isFace(w: Float) = w < 240f
+    internal fun isFace(w: Float) = w < 240f
 
-    private fun rowsThatFit(h: Float): Int = ((h - HEADER_DP - 16f) / ROW_DP).toInt().coerceAtLeast(1)
+    internal fun rowsThatFit(h: Float): Int = ((h - HEADER_DP - 16f) / ROW_DP).toInt().coerceAtLeast(1)
 
     // ---- Intents ----
 
-    private fun openApp(context: Context, page: Int, taskId: Long? = null): PendingIntent {
+    internal fun openApp(context: Context, page: Int, taskId: Long? = null, epicId: Long? = null): PendingIntent {
         val i = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_PAGE, page)
-            .setData(Uri.parse("agenda://open/$page/${taskId ?: 0}"))
+            .setData(Uri.parse("agenda://open/$page/${taskId ?: 0}/${epicId ?: 0}"))
+        if (epicId != null) i.putExtra(MainActivity.EXTRA_EPIC, epicId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (taskId != null) i.putExtra(MainActivity.EXTRA_TASK, taskId)
         return PendingIntent.getActivity(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun quickAdd(context: Context, asEvent: Boolean): PendingIntent {
+    internal fun quickAdd(context: Context, asEvent: Boolean): PendingIntent {
         val i = Intent(context, QuickAddActivity::class.java)
             .putExtra(QuickAddActivity.EXTRA_EVENT, asEvent)
             .setData(Uri.parse("agenda://add/$asEvent"))
@@ -224,10 +226,10 @@ object Widgets {
 
     // ---- Rows ----
 
-    private fun label(context: Context, text: String) =
+    internal fun label(context: Context, text: String) =
         RemoteViews(context.packageName, R.layout.widget_row_label).apply { setTextViewText(R.id.label, text) }
 
-    private fun rowFor(context: Context, item: AgendaItem, zone: ZoneId): RemoteViews = when (item) {
+    internal fun rowFor(context: Context, item: AgendaItem, zone: ZoneId): RemoteViews = when (item) {
         is AgendaItem.TaskItem -> taskRow(context, item.task, LocalDate.now())
         is AgendaItem.EventItem -> RemoteViews(context.packageName, R.layout.widget_row_event).apply {
             setTextViewText(R.id.row_time, if (item.allDay) "all day" else Instant.ofEpochMilli(item.start).atZone(zone).format(TIME))
@@ -243,7 +245,7 @@ object Widgets {
         }
     }
 
-    private fun taskRow(context: Context, t: Task, today: LocalDate): RemoteViews =
+    internal fun taskRow(context: Context, t: Task, today: LocalDate): RemoteViews =
         RemoteViews(context.packageName, R.layout.widget_row_task).apply {
             setTextViewText(R.id.row_title, if (t.important) "${t.title} !" else t.title)
             val late = t.isOverdue()
@@ -254,12 +256,12 @@ object Widgets {
             setOnClickPendingIntent(R.id.row_title, openApp(context, 1, t.id))
         }
 
-    private fun titleOf(i: AgendaItem) = when (i) {
+    internal fun titleOf(i: AgendaItem) = when (i) {
         is AgendaItem.TaskItem -> i.task.title
         is AgendaItem.EventItem -> i.title
     }
 
-    private fun metaOf(i: AgendaItem, zone: ZoneId, today: LocalDate): String = when (i) {
+    internal fun metaOf(i: AgendaItem, zone: ZoneId, today: LocalDate): String = when (i) {
         is AgendaItem.TaskItem -> if (i.task.isOverdue()) lateLabel(i.task, today) else dueLabel(i.task, today)
         is AgendaItem.EventItem -> {
             val dayPart = if (i.day == today) "" else "tomorrow "

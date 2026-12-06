@@ -67,6 +67,8 @@ object Scheduler {
         if (prefs.morningBrief) alarms += Alarm("brief/morning", nextAt(prefs.morningMinute, now, zone))
         if (prefs.eveningReview) alarms += Alarm("brief/evening", nextAt(prefs.eveningMinute, now, zone))
         alarms += Alarm("tick/midnight", nextAt(1, now, zone))
+        // Widgets with times on them (next up, the day timeline) redraw every half hour.
+        alarms += Alarm("tick/half", (now / 1_800_000L + 1) * 1_800_000L + 15_000L)
 
         // The next check-in, whichever task it's for.
         open.mapNotNull { CheckIns.nextAt(it, prefs, zone) }.minOrNull()?.let { at ->
