@@ -30,7 +30,7 @@
     <ProgressBar android:id="@+id/bar" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="6dp"
         android:layout_marginTop="10dp" android:indeterminate="false" android:max="1000" android:progressDrawable="@drawable/w_bar" />
     <TextView android:id="@+id/line1" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="12sp" android:includeFontPadding="false" android:layout_marginTop="6dp" android:singleLine="true" android:ellipsize="end" />
-    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:id="@+id/late" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/w_pill_late"
         android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="2dp" android:paddingBottom="2dp"
         android:fontFamily="@font/outfit_semibold" android:textColor="@color/w_late" android:textSize="11sp" android:visibility="gone" />

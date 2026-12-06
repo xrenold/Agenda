@@ -13,6 +13,6 @@
 
     <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="@font/outfit_medium" android:textColor="@color/w_on" android:textSize="16sp" android:includeFontPadding="false" android:layout_marginTop="2dp" android:maxLines="3" android:ellipsize="end" />
     <TextView android:id="@+id/meta" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="@font/outfit_regular" android:textColor="@color/w_dim" android:textSize="12sp" android:includeFontPadding="false" android:layout_marginTop="4dp" android:singleLine="true" android:ellipsize="end" />
-    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:id="@+id/foot" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="@font/outfit_semibold" android:textColor="@color/w_dim" android:textSize="12sp" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" />
 </LinearLayout>
