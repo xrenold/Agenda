@@ -130,9 +130,13 @@ object Briefs {
     fun checkIns(context: Context) {
         val agenda = Agenda.get(context)
         val prefs = agenda.prefs
-        if (!prefs.nudges) return
         val now = System.currentTimeMillis()
-        val due = agenda.db.openTasks().filter { t -> CheckIns.nextAt(t, prefs)?.let { it <= now + 60_000L } ?: false }
+        val dueAll = agenda.db.openTasks().filter { t -> CheckIns.nextAt(t, prefs)?.let { it <= now + 60_000L } ?: false }
+        dueAll.filter { it.isExpect }.forEach { t ->
+            Notifier.expectCheck(context, t)
+            agenda.db.save(t.copy(nudges = t.nudges + 1, lastNudgeAt = now))
+        }
+        val due = dueAll.filter { !it.isExpect }
         if (due.isEmpty()) return
         if (due.size <= 3) {
             due.forEach { t -> Notifier.checkIn(context, t, CheckIns.message(t, now)) }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
@@ -93,6 +94,8 @@ class Actions(
     val openEpic: (Task) -> Unit,
     val allEpics: () -> Unit,
     val newEpic: () -> Unit,
+    /** An expectation didn't happen: offer (or make) the follow-up. */
+    val notYet: (Task) -> Unit,
 )
 
 @Composable
@@ -256,8 +259,12 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
     val tree = data.tree
     val all = data.items
     val epics = tree.all.filter { it.isEpic && !it.done }.sortedBy { it.dueDay ?: Long.MAX_VALUE }
-    val overdue = all.filterIsInstance<AgendaItem.TaskItem>().filter { it.task.dueDate?.isBefore(today) == true }
-    val todays = all.filter { it.day == today && it !in overdue }
+    val waiting = tree.all.filter { it.isExpect && !it.done && (it.dueDay ?: Long.MAX_VALUE) <= today.toEpochDay() }
+        .sortedWith(compareBy({ it.dueDay }, { it.dueMinute ?: 1440 }))
+    val upcomingWaits = tree.all.count { it.isExpect && !it.done && (it.dueDay ?: Long.MAX_VALUE) > today.toEpochDay() }
+    fun notExpect(i: AgendaItem) = !(i is AgendaItem.TaskItem && i.task.isExpect)
+    val overdue = all.filterIsInstance<AgendaItem.TaskItem>().filter { !it.task.isExpect && it.task.dueDate?.isBefore(today) == true }
+    val todays = all.filter { it.day == today && it !in overdue && notExpect(it) }
     val tomorrows = all.filter { it.day == today.plusDays(1) }
     val next = todays.filter { isOpen(it, now) }.firstOrNull { (startsAt(it) ?: 0L) > now }
     val openToday = todays.count { isOpen(it, now) }
@@ -289,6 +296,34 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
             } else {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(epics, key = { it.id }) { e -> EpicCard(e, tree, { a.openEpic(e) }, Modifier.width(240.dp)) }
+                }
+            }
+        }
+        if (waiting.isNotEmpty()) item {
+            SectionCard(
+                "Waiting on", Icons.Rounded.HourglassTop, waiting.size,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                action = { if (upcomingWaits > 0) Text("+$upcomingWaits later", style = Type.small, color = colors.onSurfaceVariant) },
+            ) {
+                waiting.forEach { e ->
+                    RowFor(e, tree, a)
+                    Row(Modifier.padding(start = 52.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (e.followupId != null) {
+                            val f = e.followupId?.let { tree.byId[it] }
+                            Text(
+                                if (f != null && !f.done) "Follow-up: ${f.title}" else "Followed up",
+                                style = Type.small, color = colors.primary,
+                                modifier = Modifier.clickable { f?.let { a.openTask(it) } },
+                            )
+                        } else {
+                            androidx.compose.material3.FilledTonalButton(onClick = { a.toggle(e) }, modifier = Modifier.height(36.dp)) {
+                                Text("It happened", style = Type.label)
+                            }
+                            androidx.compose.material3.OutlinedButton(onClick = { a.notYet(e) }, modifier = Modifier.height(36.dp)) {
+                                Text("Not yet", style = Type.label)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -422,9 +457,10 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
     val open = remember { mutableStateMapOf<Long, Boolean>() }
 
     // Your own tasks as trees (top level), plus epic tasks that have a date, shown with their path.
-    val roots = tree.all.filter { it.parentId == null && !it.isEpic && !it.done }
+    val roots = tree.all.filter { it.parentId == null && !it.isEpic && !it.done && !it.isExpect }
+    val waits = tree.all.filter { it.isExpect && !it.done }.sortedWith(compareBy({ it.dueDay ?: Long.MAX_VALUE }, { it.dueMinute ?: 1440 }))
     val epicDated = tree.all.filter { t ->
-        !t.done && !t.isEpic && t.dueDay != null && tree.epicOf(t) != null && tree.children(t.id).none { !it.done }
+        !t.done && !t.isEpic && !t.isExpect && t.dueDay != null && tree.epicOf(t) != null && tree.children(t.id).none { !it.done }
     }
     data class Entry(val task: Task, val due: Long?, val isRoot: Boolean)
     val entries = roots.map { Entry(it, effectiveDue(it, tree), true) } + epicDated.map { Entry(it, it.dueDay, false) }
@@ -432,6 +468,7 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
     val groups = listOf(
         Triple("Overdue", Icons.Rounded.Error, entries.filter { overdue(it) }),
         Triple("Today", Icons.Rounded.Today, entries.filter { it.due == today && !overdue(it) }),
+        Triple("Waiting on", Icons.Rounded.HourglassTop, waits.map { Entry(it, it.dueDay, false) }),
         Triple("Upcoming", Icons.Rounded.Event, entries.filter { (it.due ?: 0) > today }),
         Triple("Someday", Icons.Rounded.NightsStay, entries.filter { it.due == null }),
     ).map { (n, i, l) -> Triple(n, i, l.sortedWith(compareBy<Entry>({ it.due ?: Long.MAX_VALUE }, { it.task.dueMinute ?: 1440 }, { !it.task.important }))) }
@@ -453,7 +490,7 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                 }
             }
         }
-        if (entries.isEmpty()) item {
+        if (entries.isEmpty() && waits.isEmpty()) item {
             Text("All clear. Tap + to add a task.", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 24.dp))
         }
         groups.forEachIndexed { i, (name, icon, list) ->

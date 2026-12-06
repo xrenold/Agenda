@@ -247,6 +247,102 @@ object Notifier {
         record(context, Logged(System.currentTimeMillis(), "Check-in", "Forgotten? ${t.title}", text, t.id))
     }
 
+    // ---- Expectations ----
+
+    private fun expectId(taskId: Long) = 300_000 + taskId.toInt()
+
+    private fun expectedWhen(t: Task): String {
+        val d = t.dueDate ?: return ""
+        val today = java.time.LocalDate.now()
+        val day = when (d) {
+            today -> "today"
+            today.minusDays(1) -> "yesterday"
+            else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))
+        }
+        return "Expected $day" + (t.dueTime?.let { " by ${it.format(TIME)}" } ?: "")
+    }
+
+    /** "Did it happen?" when an expectation's time comes. */
+    fun expectCheck(context: Context, t: Task) {
+        val title = if (t.nudges >= 1) "Still waiting: ${t.title}" else "Did it happen? ${t.title}"
+        val text = expectedWhen(t) + ". If not, follow up."
+        val n = builder(context, CH_CHECKINS)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp(context, t.id))
+            .addAction(action(context, "Yes", ActionReceiver.RECEIVED, t.id))
+            .addAction(action(context, "Not yet", ActionReceiver.NOT_YET, t.id))
+            .addAction(action(context, "Later", ActionReceiver.SNOOZE, t.id, 120))
+            .build()
+        post(context, expectId(t.id), n)
+        record(context, Logged(System.currentTimeMillis(), "Expecting", title, text, t.id))
+    }
+
+    /** Asks before adding a follow-up task. */
+    fun followUpOffer(context: Context, e: Task, followUp: String) {
+        val text = "Add \"$followUp\" for today?"
+        val n = builder(context, CH_CHECKINS)
+            .setContentTitle("Follow up on: ${e.title}")
+            .setContentText(text)
+            .setContentIntent(openApp(context, e.id))
+            .addAction(action(context, "Add", ActionReceiver.FOLLOWUP_ADD, e.id))
+            .addAction(action(context, "No", ActionReceiver.FOLLOWUP_NO, e.id))
+            .addAction(action(context, "Always add", ActionReceiver.FOLLOWUP_ALWAYS, e.id))
+            .build()
+        post(context, expectId(e.id), n)
+    }
+
+    /** Tells you a follow-up was added (when you chose not to be asked). */
+    fun followUpAdded(context: Context, e: Task, followUp: Task) {
+        val n = builder(context, CH_CHECKINS)
+            .setContentTitle("Added: ${followUp.title}")
+            .setContentText("For today, because \"${e.title}\" didn't happen yet")
+            .setContentIntent(openApp(context, followUp.id))
+            .addAction(action(context, "Undo", ActionReceiver.FOLLOWUP_UNDO, e.id))
+            .build()
+        post(context, expectId(e.id), n)
+    }
+
+    private fun callLine(e: Task, call: CallWatch.Call): String {
+        val at = java.time.Instant.ofEpochMilli(call.at).atZone(java.time.ZoneId.systemDefault()).format(TIME)
+        val who = e.contactName.ifBlank { "They" }
+        return when {
+            call.missed -> "$who called at $at (missed)"
+            call.incoming -> "$who called at $at"
+            else -> "You spoke to $who at $at"
+        }
+    }
+
+    /** Someone you're expecting called: ask whether that settles it. */
+    fun callAsk(context: Context, e: Task, call: CallWatch.Call) {
+        val text = "Mark \"${e.title}\" as done?"
+        val n = builder(context, CH_REMINDERS)
+            .setContentTitle(callLine(e, call))
+            .setContentText(text)
+            .setContentIntent(openApp(context, e.id))
+            .addAction(action(context, "Yes", ActionReceiver.RECEIVED, e.id))
+            .addAction(action(context, "No", ActionReceiver.CALL_NO, e.id))
+            .addAction(action(context, "Always yes", ActionReceiver.CALL_ALWAYS, e.id))
+            .build()
+        post(context, expectId(e.id), n)
+        record(context, Logged(System.currentTimeMillis(), "Expecting", callLine(e, call), text, e.id))
+    }
+
+    /** Closed by itself because you chose that: say so, with Undo. */
+    fun callClosed(context: Context, e: Task, call: CallWatch.Call) {
+        val text = "Marked \"${e.title}\" done"
+        val n = builder(context, CH_CHECKINS)
+            .setContentTitle(callLine(e, call))
+            .setContentText(text)
+            .setContentIntent(openApp(context, e.id))
+            .addAction(action(context, "Undo", ActionReceiver.REOPEN, e.id))
+            .build()
+        post(context, expectId(e.id), n)
+        record(context, Logged(System.currentTimeMillis(), "Expecting", callLine(e, call), text))
+    }
+
+    fun cancelExpect(context: Context, taskId: Long) = cancel(context, expectId(taskId))
+
     // ---- Briefs ----
 
     fun morning(context: Context, title: String, lines: List<String>) {

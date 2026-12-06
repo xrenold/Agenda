@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -100,6 +101,18 @@ private fun TimePill(minute: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
+private fun SettingChip(label: String, on: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = on, onClick = onClick, label = { Text(label, style = Type.label) }, shape = CircleShape,
+        leadingIcon = if (on) {
+            { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
 private fun StepChip(text: String, strong: Boolean = false) {
     Box(
         Modifier
@@ -124,6 +137,10 @@ fun SettingsScreen(agenda: Agenda, onBack: () -> Unit) {
     fun bump() { tick++; agenda.changed() }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bump() }
+    val askCalls = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        app.pane.agenda.remind.CalendarWatch.watchCalls(context)
+        bump()
+    }
     val calendarOk = remember(tick) { hasPermission(context, Manifest.permission.READ_CALENDAR) }
     val notifyOk = remember(tick) { hasPermission(context, Manifest.permission.POST_NOTIFICATIONS) }
     val exactOk = remember(tick) { context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms() }
@@ -208,6 +225,32 @@ fun SettingsScreen(agenda: Agenda, onBack: () -> Unit) {
                         )
                     }
                 }
+            }
+        }
+
+        Card("Expectations", Icons.Rounded.HourglassTop) {
+            val callsOk = remember(tick) {
+                hasPermission(context, Manifest.permission.READ_CALL_LOG) && hasPermission(context, Manifest.permission.READ_CONTACTS)
+            }
+            ToggleRow(
+                "Notice calls from people you're expecting",
+                if (callsOk) "Agenda checks your call log for them, and asks before marking anything done"
+                else "Needs access to your call log and contacts",
+                prefs.watchCalls && callsOk,
+            ) { on ->
+                prefs.watchCalls = on
+                if (on && !callsOk) askCalls.launch(arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS))
+                bump()
+            }
+            Text("When they call", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingChip("Ask me", !prefs.autoCloseOnCall) { prefs.autoCloseOnCall = false; bump() }
+                SettingChip("Mark it done (with Undo)", prefs.autoCloseOnCall) { prefs.autoCloseOnCall = true; bump() }
+            }
+            Text("When it didn't happen", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(Modifier.padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingChip("Ask before adding a follow-up", !prefs.autoFollowUp) { prefs.autoFollowUp = false; bump() }
+                SettingChip("Add the follow-up (with Undo)", prefs.autoFollowUp) { prefs.autoFollowUp = true; bump() }
             }
         }
 

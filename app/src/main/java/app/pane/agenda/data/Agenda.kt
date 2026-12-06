@@ -156,6 +156,47 @@ class Agenda private constructor(context: Context) {
         return parent.takeIf { tr.children(it.id).all { c -> c.done } }
     }
 
+    // ---- Expectations ----
+
+    /** Adds an expectation: [r] from quick add, from [who] (name and phone numbers, if known). */
+    fun addExpectation(r: QuickParse.Result, whoName: String, phones: String, parentId: Long? = null): Long {
+        if (r.title.isBlank()) return 0
+        val id = db.save(
+            Task(
+                title = r.title, isExpect = true, parentId = parentId,
+                // No date said: expected today.
+                dueDay = (r.date ?: LocalDate.now()).toEpochDay(),
+                dueMinute = r.time?.let { it.hour * 60 + it.minute },
+                important = r.important,
+                contactName = whoName, contactPhones = phones,
+            )
+        )
+        changed()
+        return id
+    }
+
+    /** The follow-up for an expectation: "Call Ravi" if we know their number, else "Follow up: …". */
+    fun followUpTitle(e: Task): String =
+        if (e.contactName.isNotBlank() && e.phoneKeys.isNotEmpty()) "Call ${e.contactName}"
+        else "Follow up: ${e.title}"
+
+    /** Makes the follow-up task (due today) for an expectation that didn't happen. */
+    fun createFollowUp(expectId: Long): Task? {
+        val e = db.task(expectId) ?: return null
+        e.followupId?.let { fid -> db.task(fid)?.takeIf { !it.done }?.let { return it } }
+        val t = Task(
+            title = followUpTitle(e), parentId = e.parentId, dueDay = LocalDate.now().toEpochDay(),
+            notes = "Expected: ${e.title}", important = e.important,
+        )
+        val id = db.tx {
+            val tid = db.save(t)
+            db.save(e.copy(followupId = tid))
+            tid
+        }
+        changed()
+        return t.copy(id = id)
+    }
+
     // ---- Trees and epics ----
 
     fun tree(): Tree = Tree(db.allTasks())

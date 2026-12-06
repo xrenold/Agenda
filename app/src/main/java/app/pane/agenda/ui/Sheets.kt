@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import app.pane.agenda.data.Agenda
+import app.pane.agenda.data.Contacts
 import app.pane.agenda.data.OwnEvent
 import app.pane.agenda.data.QuickParse
 import app.pane.agenda.data.Repeat
@@ -196,29 +198,65 @@ internal fun SheetActions(canDelete: Boolean, canSave: Boolean, onDelete: () -> 
 
 // ---- Quick add ----
 
+enum class AddKind { TASK, EVENT, EXPECT }
+
+/** Picks a person with a phone number; the picker lets us read just that one entry. */
+@Composable
+fun rememberPersonPicker(onPicked: (Contacts.Person) -> Unit): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        res.data?.data?.let { uri -> Contacts.fromPicked(context, uri)?.let(onPicked) }
+    }
+    return {
+        runCatching {
+            launcher.launch(
+                android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+            )
+        }
+    }
+}
+
 @Composable
 fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var text by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf(if (startAsEvent) true else null) }
+    var chosen by remember { mutableStateOf(if (startAsEvent) AddKind.EVENT else null) }
+    var picked by remember { mutableStateOf<Contacts.Person?>(null) }
     val parsed = remember(text) { QuickParse.parse(text) }
-    val asEvent = chosen ?: parsed.looksLikeEvent
+    val kind = chosen ?: when {
+        parsed.isExpect -> AddKind.EXPECT
+        parsed.looksLikeEvent -> AddKind.EVENT
+        else -> AddKind.TASK
+    }
+    // The person named in the line, found in contacts (if allowed), unless one was picked.
+    val matched = remember(parsed.who) { parsed.who?.let { Contacts.find(context, it) } }
+    val person = picked ?: matched
+    val pick = rememberPersonPicker { picked = it }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val today = LocalDate.now()
 
     fun add() {
         if (parsed.title.isBlank()) return
-        agenda.quickAdd(parsed, asEvent)
+        when (kind) {
+            AddKind.EXPECT -> agenda.addExpectation(parsed, person?.name ?: parsed.who ?: "", person?.phones ?: "")
+            else -> agenda.quickAdd(parsed, kind == AddKind.EVENT)
+        }
         onDone()
     }
 
     SheetFrame(onDone) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).imePadding()) {
-            Text(if (asEvent) "New event" else "New task", style = Type.title, color = colors.onSurface)
+            Text(
+                when (kind) { AddKind.TASK -> "New task"; AddKind.EVENT -> "New event"; AddKind.EXPECT -> "Expecting" },
+                style = Type.title, color = colors.onSurface,
+            )
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("call bank tomorrow 5pm", style = Type.body) },
+                placeholder = { Text(if (kind == AddKind.EXPECT) "expect ravi to call tomorrow" else "call bank tomorrow 5pm", style = Type.body) },
                 textStyle = Type.body,
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
@@ -234,10 +272,11 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                parsed.date?.let { d ->
+                val date = parsed.date ?: if (kind == AddKind.EXPECT && text.isNotBlank()) today else null
+                date?.let { d ->
                     val label = when (d) {
-                        today -> "Today"
-                        today.plusDays(1) -> "Tomorrow"
+                        today -> if (kind == AddKind.EXPECT) "By today" else "Today"
+                        today.plusDays(1) -> if (kind == AddKind.EXPECT) "By tomorrow" else "Tomorrow"
                         else -> d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
                     }
                     ParsedChip(Icons.Rounded.CalendarToday, label)
@@ -253,15 +292,47 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                     }
                 }
             }
+            if (kind == AddKind.EXPECT) {
+                // Who: from contacts, so a call from them can be noticed.
+                Row(
+                    Modifier
+                        .padding(top = 12.dp)
+                        .fillMaxWidth()
+                        .background(colors.surfaceContainerHigh, RoundedCornerShape(16.dp))
+                        .clickable { pick() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Person, null, tint = colors.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(person?.name ?: parsed.who ?: "Who? (optional)", style = Type.body, color = colors.onSurface)
+                        Text(
+                            when {
+                                person != null -> person.phones.split(',').first() + " · a call from them will be noticed"
+                                parsed.who != null -> "Not matched to a contact. Tap to pick"
+                                else -> "Pick a contact so their call can be noticed"
+                            },
+                            style = Type.small, color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Text("Pick", style = Type.label, color = colors.primary)
+                }
+            }
             Text(
-                if (text.isNotBlank() && parsed.date == null) "No date: it goes to Someday."
-                else "Say when in plain words: tomorrow 5pm, fri, 12 dec, in 2 hours, every monday, ! for important",
+                when {
+                    kind == AddKind.EXPECT -> "If it hasn't happened by then, Agenda asks, and offers a follow-up."
+                    text.isNotBlank() && parsed.date == null -> "No date: it goes to Someday."
+                    else -> "Say when in plain words: tomorrow 5pm, fri, 12 dec, in 2 hours, every monday, ! for important. Start with \"expect\" to wait on someone."
+                },
                 style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp),
             )
             Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Chip("Task", !asEvent) { chosen = false }
+                Chip("Task", kind == AddKind.TASK) { chosen = AddKind.TASK }
                 Spacer(Modifier.width(8.dp))
-                Chip("Event", asEvent) { chosen = true }
+                Chip("Event", kind == AddKind.EVENT) { chosen = AddKind.EVENT }
+                Spacer(Modifier.width(8.dp))
+                Chip("Expect", kind == AddKind.EXPECT) { chosen = AddKind.EXPECT }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = { add() }, enabled = parsed.title.isNotBlank(), modifier = Modifier.height(48.dp)) {
                     Text("Add", style = Type.label)
@@ -336,6 +407,7 @@ fun TaskSheet(
     onOpenEpic: (Task) -> Unit,
     onToggle: (Task) -> Unit,
     version: Int,
+    onNotYet: (Task) -> Unit = {},
 ) {
     val tree = remember(version) { agenda.tree() }
     val live = tree.byId[task.id] ?: task
@@ -353,6 +425,8 @@ fun TaskSheet(
     var pickTime by remember { mutableStateOf(false) }
     var newSub by remember(task.id) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var who by remember(task.id) { mutableStateOf(Contacts.Person(task.contactName, task.contactPhones)) }
+    val pickWho = rememberPersonPicker { who = it }
     val today = LocalDate.now()
     val isNew = task.id == 0L
     val ancestors = tree.ancestors(live)
@@ -367,6 +441,7 @@ fun TaskSheet(
             dueDay = d?.toEpochDay(), dueMinute = if (d == null) null else time?.let { it.hour * 60 + it.minute },
             repeat = if (d == null) Repeat.NONE else repeat, important = important,
             budgetOn = budgetOn, planned = planned.toLongOrNull(), spent = spent.toLongOrNull(), paid = paid,
+            contactName = who.name, contactPhones = who.phones,
         )
     }
 
@@ -407,7 +482,10 @@ fun TaskSheet(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isNew) "New task" else "Task", style = Type.title, color = colors.onSurface, modifier = Modifier.weight(1f))
+                    Text(
+                        if (live.isExpect) "Expecting" else if (isNew) "New task" else "Task",
+                        style = Type.title, color = colors.onSurface, modifier = Modifier.weight(1f),
+                    )
                     if (!isNew && task.nudges > 0) {
                         SheetBadge(Icons.Rounded.History, if (task.nudges == 1) "Checked in once" else "Checked in ${task.nudges} times")
                     }
@@ -423,6 +501,22 @@ fun TaskSheet(
                     shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+                if (live.isExpect) {
+                    ListRow(
+                        who.name.ifBlank { "Who?" },
+                        if (who.phones.isNotBlank()) who.phones.split(',').first() + " · their call will be noticed" else "Pick a contact so their call can be noticed",
+                        Icons.Rounded.Person, { pickWho() },
+                    ) { Text("Pick", style = Type.label, color = colors.primary) }
+                    if (!live.done) Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { save(); onToggle(live); onDone() }) { Text("It happened", style = Type.label) }
+                        if (live.followupId == null) {
+                            androidx.compose.material3.OutlinedButton(onClick = { save(); onNotYet(live); onDone() }) { Text("Not yet, follow up", style = Type.label) }
+                        }
+                    }
+                    live.followupId?.let { fid -> tree.byId[fid] }?.let { f ->
+                        ListRow("Follow-up: ${f.title}", if (f.done) "Done" else dueText(f).ifEmpty { "Open" }, Icons.Rounded.ChevronRight, { save(); onOpenTask(f) })
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 val dueSub = when {
                     date != null -> dayLabel(date!!, today) + (live.relDays?.takeIf { live.dueDay == date?.toEpochDay() }?.let {
@@ -470,10 +564,10 @@ fun TaskSheet(
                     budgetOn == true -> "On"
                     else -> "Off"
                 }
-                ListRow("Budget", budgetSub, Icons.Rounded.Payments, { budgetOn = !effectiveOn }) {
+                if (!live.isExpect) ListRow("Budget", budgetSub, Icons.Rounded.Payments, { budgetOn = !effectiveOn }) {
                     Switch(checked = effectiveOn, onCheckedChange = { budgetOn = it })
                 }
-                if (effectiveOn) {
+                if (effectiveOn && !live.isExpect) {
                     val m = Tree(tree.all.filter { it.id != probe.id } + probe).money(probe)
                     val sumMode = budgetKids.isNotEmpty()
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -515,7 +609,7 @@ fun TaskSheet(
                 }
 
                 // ---- Subtasks ----
-                if (!isNew) {
+                if (!isNew && !live.isExpect) {
                     HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Subtasks", style = Type.section, color = colors.onSurface)

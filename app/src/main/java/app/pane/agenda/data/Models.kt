@@ -66,7 +66,17 @@ data class Task(
     val paid: Boolean = false,
     /** Due this many days before its epic's date; moves when the epic's date moves. */
     val relDays: Int? = null,
+    /** An expectation: something someone else should do ("Ravi to call"), due by [dueDay]. */
+    val isExpect: Boolean = false,
+    /** Who it's expected from, and their phone numbers (comma separated, digits only). */
+    val contactName: String = "",
+    val contactPhones: String = "",
+    /** The follow-up task made when it didn't happen. */
+    val followupId: Long? = null,
 ) {
+    /** Phone numbers as their last 10 digits, for matching calls. */
+    val phoneKeys: List<String> get() = contactPhones.split(',').map { it.filter(Char::isDigit).takeLast(10) }.filter { it.length >= 6 }
+
     val dueDate: LocalDate? get() = dueDay?.let { LocalDate.ofEpochDay(it) }
     val dueTime: LocalTime? get() = dueMinute?.let { LocalTime.of(it / 60, it % 60) }
 

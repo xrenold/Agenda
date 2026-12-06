@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Repeat
@@ -95,7 +96,20 @@ fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(end = 4.dp)) {
-            RoundCheck(done, "Mark ${task.title} done", error = late, onPrimary = onPrimary, onToggle = onToggle)
+            if (task.isExpect && !done) {
+                // Waiting on someone: an hourglass instead of a tick box (tap when it happens).
+                Box(
+                    Modifier.size(48.dp).clickable(onClick = onToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.HourglassTop, "Mark ${task.title} as happened",
+                        tint = if (late) colors.error else colors.tertiary, modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else {
+                RoundCheck(done, "Mark ${task.title} done", error = late, onPrimary = onPrimary, onToggle = onToggle)
+            }
         }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             val dim = if (onPrimary) colors.onPrimaryContainer else colors.onSurfaceVariant
@@ -120,7 +134,12 @@ fun TaskRow(
                     Dot(colors.tertiary)
                 }
             }
-            val due = if (late) lateText(task) else dueText(task)
+            val due = when {
+                task.isExpect && late -> "Expected " + lateText(task).replaceFirstChar { it.lowercase() }.replace(" late", " ago")
+                task.isExpect && dueText(task).isNotEmpty() -> "By " + dueText(task)
+                late -> lateText(task)
+                else -> dueText(task)
+            }
             val any = done || due.isNotEmpty() || task.repeat != Repeat.NONE || rel != null || money != null || progress != null
             if (any) {
                 androidx.compose.foundation.layout.FlowRow(

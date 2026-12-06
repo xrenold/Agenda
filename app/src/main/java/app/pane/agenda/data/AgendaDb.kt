@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Tasks and Agenda's own events, in one small SQLite file. */
-class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 2) {
+class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -34,7 +34,11 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 planned INTEGER,
                 spent INTEGER,
                 paid INTEGER NOT NULL DEFAULT 0,
-                rel_days INTEGER
+                rel_days INTEGER,
+                is_expect INTEGER NOT NULL DEFAULT 0,
+                contact_name TEXT NOT NULL DEFAULT '',
+                contact_phones TEXT NOT NULL DEFAULT '',
+                followup_id INTEGER
             )
             """.trimIndent()
         )
@@ -62,6 +66,12 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 "budget_on INTEGER", "planned INTEGER", "spent INTEGER", "paid INTEGER NOT NULL DEFAULT 0", "rel_days INTEGER",
             ).forEach { db.execSQL("ALTER TABLE tasks ADD COLUMN $it") }
             db.execSQL("ALTER TABLE events ADD COLUMN epic_id INTEGER")
+        }
+        if (oldVersion < 3) {
+            listOf(
+                "is_expect INTEGER NOT NULL DEFAULT 0", "contact_name TEXT NOT NULL DEFAULT ''",
+                "contact_phones TEXT NOT NULL DEFAULT ''", "followup_id INTEGER",
+            ).forEach { db.execSQL("ALTER TABLE tasks ADD COLUMN $it") }
         }
     }
 
@@ -116,6 +126,10 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             put("spent", task.spent)
             put("paid", if (task.paid) 1 else 0)
             put("rel_days", task.relDays)
+            put("is_expect", if (task.isExpect) 1 else 0)
+            put("contact_name", task.contactName)
+            put("contact_phones", task.contactPhones)
+            put("followup_id", task.followupId)
         }
         return if (task.id == 0L) {
             writableDatabase.insert("tasks", null, v)
@@ -165,6 +179,10 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         spent = long("spent"),
         paid = long("paid") == 1L,
         relDays = long("rel_days")?.toInt(),
+        isExpect = long("is_expect") == 1L,
+        contactName = str("contact_name"),
+        contactPhones = str("contact_phones"),
+        followupId = long("followup_id"),
     )
 
     // ---- Events ----

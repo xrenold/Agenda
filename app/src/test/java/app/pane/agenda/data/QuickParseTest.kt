@@ -103,4 +103,20 @@ class QuickParseTest {
     @Test fun notAnEventWithoutTime() {
         assertFalse(p("meeting notes").looksLikeEvent)
     }
+
+    @Test fun expectations() {
+        val r = p("expect ravi to call tomorrow")
+        assertTrue(r.isExpect)
+        assertEquals("Ravi to call", r.title)
+        assertEquals("Ravi", r.who)
+        assertEquals(LocalDate.of(2026, 12, 7), r.date)
+
+        val refund = p("waiting on refund from amazon by 15th")
+        assertTrue(refund.isExpect)
+        assertEquals("Refund from amazon", refund.title)
+        assertEquals("Amazon", refund.who)
+        assertEquals(LocalDate.of(2026, 12, 15), refund.date)
+
+        assertFalse(p("call ravi tomorrow").isExpect)
+    }
 }

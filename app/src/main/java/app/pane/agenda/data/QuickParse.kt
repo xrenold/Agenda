@@ -25,7 +25,17 @@ object QuickParse {
         val durationMinutes: Int? = null,
         /** True when it reads like an appointment rather than a to-do. */
         val looksLikeEvent: Boolean = false,
+        /** "expect Ravi to call", "waiting on the refund": something someone else should do. */
+        val isExpect: Boolean = false,
+        /** Who it's expected from, when the line says ("Ravi"). */
+        val who: String? = null,
     )
+
+    private val EXPECT = Regex("^\\s*(?:i\\s+)?(?:expect(?:ing)?|waiting\\s+(?:on|for)|wait\\s+for)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val WHO_TO = Regex("^(.{1,30}?)\\s+to\\s+\\S", RegexOption.IGNORE_CASE)
+    private val WHO_FROM = Regex("\\bfrom\\s+(.{1,30})$", RegexOption.IGNORE_CASE)
+
+    private fun words(s: String) = s.trim().split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 
     private val WEEKDAYS = mapOf(
         "monday" to DayOfWeek.MONDAY, "mon" to DayOfWeek.MONDAY,
@@ -55,7 +65,9 @@ object QuickParse {
 
     fun parse(input: String, now: LocalDateTime = LocalDateTime.now()): Result {
         val today = now.toLocalDate()
-        var text = " ${input.trim()} "
+        val expectMatch = EXPECT.find(input)
+        val isExpect = expectMatch != null
+        var text = " ${(expectMatch?.groupValues?.get(1) ?: input).trim()} "
         var date: LocalDate? = null
         var time: LocalTime? = null
         var repeat = Repeat.NONE
@@ -140,7 +152,7 @@ object QuickParse {
             dateOf(m.groupValues[1].toInt(), Month.of(mo), y, today)?.let { date = it; true } ?: false
         }
         // "on the 5th" / "on 5th": that day this month, or next month if it's gone.
-        take("\\bon\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)\\b") { m ->
+        take("\\b(?:on|by)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)\\b") { m ->
             val d = m.groupValues[1].toInt()
             if (d !in 1..31) return@take false
             var candidate = runCatching { today.withDayOfMonth(d) }.getOrNull()
@@ -171,6 +183,11 @@ object QuickParse {
         if (repeat != Repeat.NONE && date == null) date = today
 
         val title = tidy(text)
+        if (isExpect) {
+            val who = WHO_TO.find(title)?.groupValues?.get(1)?.takeIf { it.split(' ').size <= 3 }
+                ?: WHO_FROM.find(title)?.groupValues?.get(1)?.takeIf { it.split(' ').size <= 3 }
+            return Result(title, date, time, repeat, important, null, false, true, who?.let { words(it) })
+        }
         val looksLikeEvent = time != null && (duration != null || EVENT_WORDS.containsMatchIn(input))
         return Result(title, date, time, repeat, important, duration, looksLikeEvent)
     }

@@ -40,7 +40,7 @@ object Scheduler {
         val open = agenda.db.openTasks()
         // Tasks due at a time.
         open.forEach { t ->
-            if (t.dueMinute == null) return@forEach
+            if (t.dueMinute == null || t.isExpect) return@forEach
             val at = t.dueAt(zone) ?: return@forEach
             if (at > now && at < now + WINDOW) alarms += Alarm("task/${t.id}/$at", at)
         }

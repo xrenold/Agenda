@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,6 +102,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Agenda.get(this).changed()
+        val app = applicationContext
+        Thread { runCatching { app.pane.agenda.remind.CallWatch.scan(app) } }.start()
     }
 
     private fun readIntent(i: Intent?) {
@@ -128,6 +131,7 @@ class MainActivity : ComponentActivity() {
         var epicId by rememberSaveable { mutableLongStateOf(0L) }
         var epicSheet by remember { mutableStateOf(false) }
         var editingEpic by remember { mutableStateOf<Task?>(null) }
+        var followUpFor by remember { mutableStateOf<Task?>(null) }
 
         // The header's title shrinks as the content scrolls up.
         val maxPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -217,6 +221,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        /** Adds the follow-up for an expectation, with Undo. */
+        fun addFollowUp(e: Task) {
+            scope.launch {
+                val f = withContext(Dispatchers.IO) { agenda.createFollowUp(e.id) } ?: return@launch
+                snackbar.currentSnackbarData?.dismiss()
+                if (snackbar.showSnackbar("Added: ${f.title}, for today", actionLabel = "Undo") == SnackbarResult.ActionPerformed) {
+                    withContext(Dispatchers.IO) {
+                        agenda.db.deleteTask(f.id)
+                        agenda.db.task(e.id)?.let { agenda.db.save(it.copy(followupId = null)) }
+                        agenda.changed()
+                    }
+                }
+            }
+        }
+
         fun openEpic(e: Task) {
             epicFrom = if (screen == Screen.EPICS) Screen.EPICS else Screen.MAIN
             epicId = e.id
@@ -256,6 +275,7 @@ class MainActivity : ComponentActivity() {
             openEpic = { openEpic(it) },
             allEpics = { screen = Screen.EPICS },
             newEpic = { editingEpic = null; epicSheet = true },
+            notYet = { e -> if (agenda.prefs.autoFollowUp) addFollowUp(e) else followUpFor = e },
         )
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -327,8 +347,41 @@ class MainActivity : ComponentActivity() {
                     onOpenEpic = { e -> openEpic(e) },
                     onToggle = { toggle(it) },
                     version = version,
+                    onNotYet = { e -> actions.notYet(e) },
                 )
             }
+        }
+        followUpFor?.let { e ->
+            var dontAsk by remember { mutableStateOf(false) }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { followUpFor = null },
+                title = { Text("Follow up?") },
+                text = {
+                    androidx.compose.foundation.layout.Column {
+                        Text("Add \"${agenda.followUpTitle(e)}\" for today?")
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.padding(top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = dontAsk, onCheckedChange = { dontAsk = it })
+                            Text("Don't ask again, always add it")
+                        }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        if (dontAsk) agenda.prefs.autoFollowUp = true
+                        followUpFor = null
+                        addFollowUp(e)
+                    }) { Text("Add") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        followUpFor = null
+                        scope.launch(Dispatchers.IO) { agenda.snooze(e.id, 24 * 60) }
+                    }) { Text("No") }
+                },
+            )
         }
         if (epicSheet) EpicSheet(agenda, editingEpic) { id ->
             epicSheet = false

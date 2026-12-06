@@ -33,12 +33,46 @@ class ActionReceiver : BroadcastReceiver() {
                     SNOOZE -> agenda.snooze(id, minutes)
                     TOMORROW -> agenda.moveToTomorrow(id)
                     SOMEDAY -> agenda.someday(id)
+                    RECEIVED -> agenda.complete(id)
+                    REOPEN -> agenda.reopen(id)
+                    CALL_NO -> Unit
+                    CALL_ALWAYS -> {
+                        agenda.prefs.autoCloseOnCall = true
+                        agenda.complete(id)
+                        toast = "Done. Calls will close expectations from now on (change in Settings)"
+                    }
+                    NOT_YET -> {
+                        val e = agenda.db.task(id)
+                        if (e != null) {
+                            if (agenda.prefs.autoFollowUp) {
+                                agenda.createFollowUp(id)?.let { f -> Notifier.followUpAdded(app, e, f) }
+                            } else {
+                                Notifier.followUpOffer(app, e, agenda.followUpTitle(e))
+                            }
+                        }
+                    }
+                    FOLLOWUP_ADD -> agenda.createFollowUp(id)?.let { toast = "Added: ${it.title}" }
+                    FOLLOWUP_ALWAYS -> {
+                        agenda.prefs.autoFollowUp = true
+                        agenda.createFollowUp(id)?.let { toast = "Added: ${it.title}. Follow-ups will be added from now on (change in Settings)" }
+                    }
+                    // Not following up: stop asking for a day.
+                    FOLLOWUP_NO -> agenda.snooze(id, 24 * 60)
+                    FOLLOWUP_UNDO -> agenda.db.task(id)?.followupId?.let { fid ->
+                        agenda.db.deleteTask(fid)
+                        agenda.db.task(id)?.let { e -> agenda.db.save(e.copy(followupId = null)) }
+                        agenda.changed()
+                    }
                     MOVE_ALL -> {
                         val n = agenda.moveAllToTomorrow()
                         toast = if (n == 1) "Moved 1 task to tomorrow" else "Moved $n tasks to tomorrow"
                     }
                 }
-                if (id != 0L) Notifier.cancel(app, Notifier.taskNotificationId(id))
+                if (id != 0L) {
+                    Notifier.cancel(app, Notifier.taskNotificationId(id))
+                    // NOT_YET replaces its notification with the follow-up offer; the rest clear it.
+                    if (act != NOT_YET) Notifier.cancelExpect(app, id)
+                }
                 if (act == MOVE_ALL) {
                     Notifier.cancel(app, 2)
                     Notifier.cancel(app, 3)
@@ -65,6 +99,15 @@ class ActionReceiver : BroadcastReceiver() {
         const val TOMORROW = "tomorrow"
         const val SOMEDAY = "someday"
         const val MOVE_ALL = "move_all"
+        const val RECEIVED = "received"
+        const val REOPEN = "reopen"
+        const val NOT_YET = "not_yet"
+        const val FOLLOWUP_ADD = "followup_add"
+        const val FOLLOWUP_NO = "followup_no"
+        const val FOLLOWUP_ALWAYS = "followup_always"
+        const val FOLLOWUP_UNDO = "followup_undo"
+        const val CALL_NO = "call_no"
+        const val CALL_ALWAYS = "call_always"
 
         fun intent(context: Context, act: String, taskId: Long = 0, minutes: Long = 0): Intent =
             Intent(context, ActionReceiver::class.java)

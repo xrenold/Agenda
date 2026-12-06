@@ -74,6 +74,26 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_stale_day", 0L)
         set(v) = sp.edit().putLong("last_stale_day", v).apply()
 
+    /** Close an expectation by itself when the person calls (otherwise ask). */
+    var autoCloseOnCall: Boolean
+        get() = sp.getBoolean("auto_close_on_call", false)
+        set(v) = sp.edit().putBoolean("auto_close_on_call", v).apply()
+
+    /** Make the follow-up task by itself when an expectation didn't happen (otherwise ask). */
+    var autoFollowUp: Boolean
+        get() = sp.getBoolean("auto_follow_up", false)
+        set(v) = sp.edit().putBoolean("auto_follow_up", v).apply()
+
+    /** Look at calls to notice when someone you're expecting calls. */
+    var watchCalls: Boolean
+        get() = sp.getBoolean("watch_calls", true)
+        set(v) = sp.edit().putBoolean("watch_calls", v).apply()
+
+    /** Calls up to this time have been looked at. */
+    var lastCallScan: Long
+        get() = sp.getLong("last_call_scan", 0L)
+        set(v) = sp.edit().putLong("last_call_scan", v).apply()
+
     var onboarded: Boolean
         get() = sp.getBoolean("onboarded", false)
         set(v) = sp.edit().putBoolean("onboarded", v).apply()

@@ -22,8 +22,19 @@ object CheckIns {
 
     /** When the next check-in on [t] is due, or null for none. */
     fun nextAt(t: Task, prefs: Prefs, zone: ZoneId = ZoneId.systemDefault()): Long? {
-        if (!prefs.nudges || t.done) return null
+        if (t.done) return null
         val dueDate = t.dueDate ?: return null
+        if (t.isExpect) {
+            // Asked once its time comes (or at the evening review for a whole day), then daily, until
+            // it happens or a follow-up takes over.
+            if (t.followupId != null) return null
+            val first = if (t.dueMinute != null) t.dueAt(zone)!! else
+                LocalDateTime.of(dueDate, LocalTime.of(prefs.eveningMinute / 60, prefs.eveningMinute % 60)).atZone(zone).toInstant().toEpochMilli()
+            var at = t.lastNudgeAt?.let { it + 24 * HOUR } ?: first
+            t.snoozedUntil?.let { at = maxOf(at, it) }
+            return outOfQuietHours(at, prefs, zone)
+        }
+        if (!prefs.nudges) return null
         val first = if (t.dueMinute != null) {
             t.dueAt(zone)!! + HOUR
         } else {
