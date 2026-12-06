@@ -24,7 +24,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Repeat
@@ -72,6 +75,10 @@ import app.pane.agenda.data.OwnEvent
 import app.pane.agenda.data.QuickParse
 import app.pane.agenda.data.Repeat
 import app.pane.agenda.data.Task
+import app.pane.agenda.data.Tree
+import app.pane.agenda.data.relLabel
+import app.pane.agenda.data.rupees
+import app.pane.agenda.data.rupeesShort
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -117,7 +124,7 @@ private fun repeatExplain(r: Repeat, d: LocalDate): String {
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     val lead: (@Composable () -> Unit)? = if (selected) {
         { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
     } else {
@@ -146,7 +153,7 @@ private fun ParsedChip(icon: ImageVector, text: String) {
 }
 
 @Composable
-private fun SheetBadge(icon: ImageVector?, text: String) {
+internal fun SheetBadge(icon: ImageVector?, text: String) {
     Row(
         Modifier.background(colors.surfaceContainerHighest, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -160,7 +167,7 @@ private fun SheetBadge(icon: ImageVector?, text: String) {
 }
 
 @Composable
-private fun SheetFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun SheetFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = colors.surfaceContainerLow) {
         content()
@@ -169,7 +176,7 @@ private fun SheetFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 
 /** Save and delete along the bottom of a sheet. */
 @Composable
-private fun SheetActions(canDelete: Boolean, canSave: Boolean, onDelete: () -> Unit, onSave: () -> Unit) {
+internal fun SheetActions(canDelete: Boolean, canSave: Boolean, onDelete: () -> Unit, onSave: () -> Unit) {
     HorizontalDivider(color = colors.outlineVariant)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp).navigationBarsPadding(),
@@ -293,38 +300,112 @@ fun PickTime(initial: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> U
 }
 
 @Composable
-private fun Chevron() = Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant)
+internal fun Chevron() = Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant)
 
 // ---- Task ----
 
+/** Digits only, for rupee fields. */
+internal fun digits(s: String) = s.filter { it.isDigit() }.take(12)
+
 @Composable
-fun TaskSheet(agenda: Agenda, task: Task, onDone: () -> Unit) {
-    var title by remember { mutableStateOf(task.title) }
-    var notes by remember { mutableStateOf(task.notes) }
-    var date by remember { mutableStateOf(task.dueDate) }
-    var time by remember { mutableStateOf(task.dueTime) }
-    var repeat by remember { mutableStateOf(task.repeat) }
-    var important by remember { mutableStateOf(task.important) }
+internal fun MoneyField(label: String, value: String, onChange: ((String) -> Unit)?, help: String, modifier: Modifier) {
+    Column(modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { onChange?.invoke(digits(it)) },
+            readOnly = onChange == null,
+            enabled = true,
+            label = { Text(label) },
+            prefix = { Text("₹ ") },
+            textStyle = Type.body,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(help, style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+    }
+}
+
+@Composable
+fun TaskSheet(
+    agenda: Agenda,
+    task: Task,
+    onDone: () -> Unit,
+    onOpenTask: (Task) -> Unit,
+    onOpenEpic: (Task) -> Unit,
+    onToggle: (Task) -> Unit,
+    version: Int,
+) {
+    val tree = remember(version) { agenda.tree() }
+    val live = tree.byId[task.id] ?: task
+    var title by remember(task.id) { mutableStateOf(task.title) }
+    var notes by remember(task.id) { mutableStateOf(task.notes) }
+    var date by remember(task.id) { mutableStateOf(task.dueDate) }
+    var time by remember(task.id) { mutableStateOf(task.dueTime) }
+    var repeat by remember(task.id) { mutableStateOf(task.repeat) }
+    var important by remember(task.id) { mutableStateOf(task.important) }
+    var budgetOn by remember(task.id) { mutableStateOf(task.budgetOn) }
+    var planned by remember(task.id) { mutableStateOf(task.planned?.toString() ?: "") }
+    var spent by remember(task.id) { mutableStateOf(task.spent?.toString() ?: "") }
+    var paid by remember(task.id) { mutableStateOf(task.paid) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
+    var newSub by remember(task.id) { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
     val today = LocalDate.now()
     val isNew = task.id == 0L
+    val ancestors = tree.ancestors(live)
+    val kids = if (isNew) emptyList() else tree.children(task.id)
+    val budgetKids = kids.filter { tree.budgetOn(it) }
 
-    fun save() {
-        if (title.isBlank()) return
+    /** The edited task, as it would be saved. */
+    fun edited(): Task {
         val d = date
-        val t = task.copy(
+        return live.copy(
             title = title.trim(), notes = notes.trim(),
             dueDay = d?.toEpochDay(), dueMinute = if (d == null) null else time?.let { it.hour * 60 + it.minute },
             repeat = if (d == null) Repeat.NONE else repeat, important = important,
+            budgetOn = budgetOn, planned = planned.toLongOrNull(), spent = spent.toLongOrNull(), paid = paid,
         )
-        if (isNew) agenda.addTask(t) else agenda.updateTask(t)
-        onDone()
     }
 
-    SheetFrame(onDone) {
+    fun save(): Long {
+        if (title.isBlank()) return task.id
+        val t = edited()
+        return if (isNew) agenda.addTask(t) else { agenda.updateTask(t); t.id }
+    }
+
+    SheetFrame({ if (!isNew && title.isNotBlank()) save(); onDone() }) {
         Column(Modifier.imePadding()) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                // Where it sits: Wedding › Food › …
+                if (ancestors.isNotEmpty()) {
+                    FlowRow(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.Center) {
+                        ancestors.forEachIndexed { i, p ->
+                            Row(
+                                Modifier
+                                    .clickable {
+                                        if (title.isNotBlank()) save()
+                                        if (p.isEpic) onOpenEpic(p) else onOpenTask(p)
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (i == 0 && p.isEpic) {
+                                    Icon(Icons.Rounded.Favorite, null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(p.title, style = Type.label, color = colors.primary)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp).size(18.dp).align(Alignment.CenterVertically))
+                        }
+                        Text(
+                            title.ifBlank { "New task" }, style = Type.label, color = colors.onSurface,
+                            modifier = Modifier.padding(vertical = 6.dp).align(Alignment.CenterVertically),
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (isNew) "New task" else "Task", style = Type.title, color = colors.onSurface, modifier = Modifier.weight(1f))
                     if (!isNew && task.nudges > 0) {
@@ -343,14 +424,18 @@ fun TaskSheet(agenda: Agenda, task: Task, onDone: () -> Unit) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
                 Spacer(Modifier.height(8.dp))
-                ListRow("Due date", date?.let { dayLabel(it, today) } ?: "Someday", Icons.Rounded.CalendarToday, { pickDate = true }) { Chevron() }
+                val dueSub = when {
+                    date != null -> dayLabel(date!!, today) + (live.relDays?.takeIf { live.dueDay == date?.toEpochDay() }?.let {
+                        " · ${relLabel(it)} ${tree.epicOf(live)?.title ?: ""}".trimEnd()
+                    } ?: "")
+                    kids.isNotEmpty() -> "No date. It follows its subtasks."
+                    else -> "Someday"
+                }
+                ListRow("Due date", dueSub, Icons.Rounded.CalendarToday, { pickDate = true }) { Chevron() }
                 if (date != null) {
                     ListRow("Time", time?.format(TIME) ?: "Any time", Icons.Rounded.Schedule, { pickTime = true }) { Chevron() }
                 }
-                FlowRow(
-                    Modifier.padding(start = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                FlowRow(Modifier.padding(start = 40.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Today", date == today) { date = today }
                     Chip("Tomorrow", date == today.plusDays(1)) { date = today.plusDays(1) }
                     Chip("Next week", date == today.plusWeeks(1)) { date = today.plusWeeks(1) }
@@ -373,13 +458,129 @@ fun TaskSheet(agenda: Agenda, task: Task, onDone: () -> Unit) {
                 ListRow("Important", "Shows first and check-ins are firmer", Icons.Rounded.PriorityHigh, { important = !important }) {
                     Switch(checked = important, onCheckedChange = { important = it })
                 }
+
+                // ---- Budget ----
+                val probe = edited()
+                val parent = live.parentId?.let { tree.byId[it] }
+                val inherited = parent?.let { tree.budgetOn(it) } ?: false
+                val effectiveOn = budgetOn ?: inherited
+                val source = parent?.let { p -> if (p.budgetOn != null) p else tree.budgetSource(p) ?: p }
+                val budgetSub = when {
+                    budgetOn == null && source != null -> (if (inherited) "On, from " else "Off, like ") + source.title
+                    budgetOn == true -> "On"
+                    else -> "Off"
+                }
+                ListRow("Budget", budgetSub, Icons.Rounded.Payments, { budgetOn = !effectiveOn }) {
+                    Switch(checked = effectiveOn, onCheckedChange = { budgetOn = it })
+                }
+                if (effectiveOn) {
+                    val m = Tree(tree.all.filter { it.id != probe.id } + probe).money(probe)
+                    val sumMode = budgetKids.isNotEmpty()
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MoneyField(
+                            "Planned",
+                            if (sumMode && planned.isEmpty()) m.planned.toString() else planned,
+                            { planned = it },
+                            if (sumMode && planned.isEmpty()) "Sum of subtasks" else "Set by hand",
+                            Modifier.weight(1f),
+                        )
+                        MoneyField(
+                            "Spent",
+                            if (sumMode) m.spent.toString() else spent,
+                            if (sumMode) null else { v -> spent = v },
+                            if (sumMode) "Sum of subtasks" else if (paid) "Paid" else "Not paid yet",
+                            Modifier.weight(1f),
+                        )
+                    }
+                    if (sumMode && planned.isNotEmpty()) {
+                        TextButton(onClick = { planned = "" }) {
+                            Text("Σ  Use the sum of subtasks", style = Type.label)
+                        }
+                        val un = m.unallocated
+                        if (un > 0) Text("Unallocated ${rupees(un)}", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp))
+                        if (un < 0) Text("Subtasks plan ${rupees(-un)} more than this", style = Type.smallBold, color = colors.error, modifier = Modifier.padding(start = 16.dp))
+                    }
+                    if (!sumMode) {
+                        ListRow("Paid", null, null, { paid = !paid }) { Switch(checked = paid, onCheckedChange = { paid = it }) }
+                    }
+                    if (parent != null && tree.budgetOn(parent)) {
+                        val pm = tree.money(parent)
+                        if (pm.planned > 0) {
+                            Text(
+                                "Uses ${(m.planned * 100 / pm.planned)}% of ${parent.title}'s ${rupeesShort(pm.planned)}",
+                                style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                            )
+                        }
+                    }
+                }
+
+                // ---- Subtasks ----
+                if (!isNew) {
+                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Subtasks", style = Type.section, color = colors.onSurface)
+                        if (kids.isNotEmpty()) {
+                            val done = kids.count { it.done }
+                            Spacer(Modifier.width(8.dp))
+                            Text("$done/${kids.size}", style = Type.smallBold, color = colors.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            ProgressBar(done.toFloat() / kids.size, Modifier.width(64.dp))
+                        }
+                    }
+                    kids.forEach { c ->
+                        Row(Modifier.fillMaxWidth().clickable { if (title.isNotBlank()) save(); onOpenTask(c) }, verticalAlignment = Alignment.CenterVertically) {
+                            RoundCheck(c.done, "Mark ${c.title} done", error = c.isOverdue()) { onToggle(c) }
+                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                Text(
+                                    c.title, style = Type.body,
+                                    color = if (c.done) colors.onSurfaceVariant else colors.onSurface,
+                                    textDecoration = if (c.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                                )
+                                val bits = buildList {
+                                    if (c.done) add("Done") else dueText(c).takeIf { it.isNotEmpty() }?.let { add(it) }
+                                    if (tree.hasChildren(c.id)) tree.progress(c.id).let { (d, n) -> add("$d/$n") }
+                                }
+                                if (bits.isNotEmpty()) Text(bits.joinToString("  ·  "), style = Type.small, color = colors.onSurfaceVariant)
+                            }
+                            Chevron()
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newSub,
+                        onValueChange = { newSub = it },
+                        placeholder = { Text("Add subtask, e.g. \"tasting session 20 dec\"") },
+                        leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                        textStyle = Type.body,
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (newSub.isNotBlank()) { agenda.addSubtask(task.id, newSub); newSub = "" }
+                        }),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
             }
-            SheetActions(!isNew, title.isNotBlank(), { agenda.deleteTask(task.id); onDone() }, { save() })
+            SheetActions(
+                !isNew, title.isNotBlank(),
+                { if (kids.isNotEmpty()) confirmDelete = true else { agenda.deleteTask(task.id); onDone() } },
+                { save(); onDone() },
+            )
         }
     }
     if (pickDate) PickDate(date ?: today, { date = it }, { pickDate = false })
     if (pickTime) PickTime(time ?: LocalTime.of(9, 0), { time = it }, { pickTime = false })
+    if (confirmDelete) {
+        val n = tree.descendants(task.id).size
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${task.title}?") },
+            text = { Text("Its $n subtask${if (n == 1) "" else "s"} will be deleted too.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; agenda.deleteTask(task.id); onDone() }) { Text("Delete", color = colors.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 // ---- Event ----

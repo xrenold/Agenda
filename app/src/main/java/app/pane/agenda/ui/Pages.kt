@@ -4,6 +4,7 @@ package app.pane.agenda.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,44 +19,58 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.pane.agenda.data.Agenda
 import app.pane.agenda.data.AgendaItem
 import app.pane.agenda.data.Repeat
 import app.pane.agenda.data.Task
+import app.pane.agenda.data.Tree
+import app.pane.agenda.data.relLabel
+import app.pane.agenda.data.rupeesShort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -64,6 +79,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
@@ -74,29 +90,25 @@ class Actions(
     val openEvent: (AgendaItem.EventItem) -> Unit,
     val moveToToday: (Task) -> Unit,
     val moveToTomorrow: (Task) -> Unit,
-    val page: (Int) -> Unit,
-    val notifications: () -> Unit,
-    val settings: () -> Unit,
+    val openEpic: (Task) -> Unit,
+    val allEpics: () -> Unit,
+    val newEpic: () -> Unit,
 )
 
 @Composable
-private fun <T> load(version: Int, initial: T, block: () -> T): T {
+fun <T> load(version: Int, initial: T, block: () -> T): T {
     val state by produceState(initial, version) { value = withContext(Dispatchers.IO) { block() } }
     return state
 }
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm")
-private val bottomRoom = PaddingValues(bottom = 128.dp)
+private val bottomRoom = PaddingValues(top = 4.dp, bottom = 128.dp)
+private val DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
-private fun greeting(): String = when (LocalTime.now().hour) {
+fun greeting(): String = when (LocalTime.now().hour) {
     in 4..11 -> "Good morning"
     in 12..16 -> "Good afternoon"
     else -> "Good evening"
-}
-
-private fun itemKey(i: AgendaItem) = when (i) {
-    is AgendaItem.TaskItem -> "task${i.task.id}"
-    is AgendaItem.EventItem -> i.key
 }
 
 private fun isOpen(i: AgendaItem, now: Long) = when (i) {
@@ -114,42 +126,177 @@ private fun inText(at: Long, now: Long): String {
     return when {
         min <= 0 -> "Now"
         min < 60 -> "Next, in $min min"
-        min < 24 * 60 -> "Next, in ${min / 60} h ${if (min % 60 > 0) "${min % 60} min" else ""}".trim()
+        min < 24 * 60 -> ("Next, in ${min / 60} h " + if (min % 60 > 0) "${min % 60} min" else "").trim()
         else -> "Next"
+    }
+}
+
+/** Extras shown on a task row: where it sits, how far along, its budget. */
+@Composable
+fun RowFor(
+    t: Task, tree: Tree, a: Actions,
+    showPath: Boolean = true,
+    onPrimary: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val hasKids = tree.hasChildren(t.id)
+    val money = if (tree.budgetOn(t)) tree.money(t) else null
+    TaskRow(
+        t, { a.toggle(t) }, { a.openTask(t) },
+        onPrimary = onPrimary,
+        path = if (showPath) tree.pathLabel(t).ifEmpty { null } else null,
+        progress = if (hasKids) tree.progress(t.id) else null,
+        rel = t.relDays?.let { relLabel(it) },
+        money = money?.takeIf { it.planned > 0 || it.spent > 0 }?.let { "${rupeesShort(it.spent)} / ${rupeesShort(it.planned)}" },
+        moneyOver = money?.over == true,
+        trailing = trailing,
+    )
+}
+
+/** A task with its subtasks indented below it, folding open and shut. */
+@Composable
+fun TaskTree(
+    t: Task, tree: Tree, a: Actions, open: SnapshotStateMap<Long, Boolean>,
+    depth: Int = 0, showPath: Boolean = false,
+) {
+    val kids = tree.children(t.id)
+    val expanded = open[t.id] ?: (depth < 1)
+    Box(Modifier.padding(start = (20 * depth).dp)) {
+        RowFor(t, tree, a, showPath = showPath && depth == 0, trailing = if (kids.isNotEmpty()) {
+            {
+                IconButton(onClick = { open[t.id] = !expanded }) {
+                    Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Fold" else "Unfold", tint = colors.onSurfaceVariant)
+                }
+            }
+        } else null)
+    }
+    if (expanded) kids.forEach { c -> androidx.compose.runtime.key(c.id) { TaskTree(c, tree, a, open, depth + 1) } }
+}
+
+/** A ring with the percentage in the middle. */
+@Composable
+fun ProgressRing(fraction: Float, size: Int = 44, stroke: Int = 4, textSize: Int = 12) {
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            progress = { fraction.coerceIn(0f, 1f) },
+            modifier = Modifier.size(size.dp),
+            strokeWidth = stroke.dp,
+            trackColor = colors.surfaceContainerHighest,
+            color = colors.primary,
+        )
+        Text("${(fraction * 100).toInt()}%", style = Type.tiny.copy(fontSize = textSize.sp), color = colors.onSurface)
+    }
+}
+
+fun daysTo(d: LocalDate?): Long = d?.let { ChronoUnit.DAYS.between(LocalDate.now(), it) } ?: 0
+
+/** An epic at a glance: name, date, countdown, progress and what's slipping. */
+@Composable
+fun EpicCard(e: Task, tree: Tree, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val (done, total) = tree.progress(e.id)
+    val slipping = tree.slipping(e.id).size
+    val week = tree.dueThisWeek(e.id).size
+    val days = daysTo(e.dueDate)
+    Column(
+        modifier
+            .background(colors.surfaceContainer, RoundedCornerShape(24.dp))
+            .clickable(onClick = onOpen)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(e.title, style = Type.section.copy(fontSize = 17.sp), color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(e.dueDate?.format(DMY), e.place.ifBlank { null }).joinToString(" · "),
+                    style = Type.small, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            ProgressRing(if (total == 0) 0f else done.toFloat() / total)
+        }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
+            Text(
+                when {
+                    days > 0 -> days.toString()
+                    days == 0L -> "Today"
+                    else -> "Done"
+                },
+                style = Type.display.copy(fontSize = 30.sp, lineHeight = 32.sp), color = colors.onSurface,
+            )
+            if (days > 0) Text(if (days == 1L) " day to go" else " days to go", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (slipping > 0) {
+                Row(
+                    Modifier.background(colors.errorContainer, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.History, null, tint = colors.onErrorContainer, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("$slipping slipping", style = Type.smallBold, color = colors.onErrorContainer)
+                }
+                Text("  · $week this week", style = Type.small, color = colors.onSurfaceVariant)
+            } else {
+                Text(if (week > 0) "On track · $week this week" else "On track", style = Type.small, color = colors.onSurfaceVariant)
+            }
+        }
     }
 }
 
 // ---- Today ----
 
 @Composable
-fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
+fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConnection) {
     val today = LocalDate.now()
     val now = System.currentTimeMillis()
-    val all = load(version, emptyList()) { agenda.agenda(today, today.plusDays(1)) }
-    val doneToday = load(version, 0) {
+    data class Data(val items: List<AgendaItem>, val tree: Tree, val doneToday: Int)
+    val data = load(version, Data(emptyList(), Tree(emptyList()), 0)) {
         val start = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        agenda.db.doneTasks(100).count { (it.doneAt ?: 0) >= start }
+        Data(agenda.agenda(today, today.plusDays(1)), agenda.tree(), agenda.db.doneTasks(100).count { (it.doneAt ?: 0) >= start })
     }
+    val tree = data.tree
+    val all = data.items
+    val epics = tree.all.filter { it.isEpic && !it.done }.sortedBy { it.dueDay ?: Long.MAX_VALUE }
     val overdue = all.filterIsInstance<AgendaItem.TaskItem>().filter { it.task.dueDate?.isBefore(today) == true }
     val todays = all.filter { it.day == today && it !in overdue }
     val tomorrows = all.filter { it.day == today.plusDays(1) }
-    // The next thing coming up: the first open item with a time still ahead.
     val next = todays.filter { isOpen(it, now) }.firstOrNull { (startsAt(it) ?: 0L) > now }
     val openToday = todays.count { isOpen(it, now) }
+    val allClear = overdue.isEmpty() && openToday == 0
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom) {
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
+        // Epics strip.
         item {
-            MainHeader(
-                today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
-                greeting(), 0, a.page, a.notifications, a.settings,
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Epics", style = Type.section, color = colors.onSurface, modifier = Modifier.weight(1f))
+                TextButton(onClick = if (epics.isEmpty()) a.newEpic else a.allEpics) {
+                    Text(if (epics.isEmpty()) "New epic" else "See all", style = Type.label)
+                }
+            }
+            if (epics.isEmpty()) {
+                Row(
+                    Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .border(1.dp, colors.outlineVariant, RoundedCornerShape(24.dp))
+                        .clickable(onClick = a.newEpic)
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Add, null, tint = colors.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Planning something big? A wedding, a move, a trip. Make it an epic.", style = Type.small, color = colors.onSurfaceVariant)
+                }
+            } else {
+                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(epics, key = { it.id }) { e -> EpicCard(e, tree, { a.openEpic(e) }, Modifier.width(240.dp)) }
+                }
+            }
         }
-        val allClear = overdue.isEmpty() && openToday == 0
         if (allClear) {
             item {
                 Column(
                     Modifier
-                        .padding(start = 12.dp, end = 12.dp, top = 20.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 12.dp)
                         .fillMaxWidth()
                         .background(colors.primaryContainer, RoundedCornerShape(24.dp))
                         .padding(horizontal = 20.dp, vertical = 24.dp)
@@ -159,10 +306,10 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.CheckCircle, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(28.dp)) }
                     Text("All clear for today", style = Type.headline, color = colors.onPrimaryContainer, modifier = Modifier.padding(top = 16.dp))
-                    val doneLine = when (doneToday) {
+                    val doneLine = when (data.doneToday) {
                         0 -> "Nothing due and nothing overdue."
                         1 -> "1 thing done, nothing overdue."
-                        else -> "$doneToday things done, nothing overdue."
+                        else -> "${data.doneToday} things done, nothing overdue."
                     }
                     Text(
                         "$doneLine The ${if (LocalTime.now().hour >= 17) "evening" else "rest of the day"} is yours.",
@@ -172,9 +319,9 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
             }
         } else {
             if (overdue.isNotEmpty()) item {
-                SectionCard("Overdue", Icons.Rounded.Error, overdue.size, error = true, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 20.dp)) {
+                SectionCard("Overdue", Icons.Rounded.Error, overdue.size, error = true, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
                     overdue.forEach { o ->
-                        TaskRow(o.task, { a.toggle(o.task) }, { a.openTask(o.task) }, trailing = {
+                        RowFor(o.task, tree, a, trailing = {
                             IconButton(onClick = { a.moveToToday(o.task) }) {
                                 Icon(Icons.Rounded.Today, "Move to today", tint = colors.onErrorContainer)
                             }
@@ -183,10 +330,7 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
                 }
             }
             item {
-                SectionCard(
-                    "Today", Icons.Rounded.Today, openToday,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = if (overdue.isEmpty()) 20.dp else 12.dp),
-                ) {
+                SectionCard("Today", Icons.Rounded.Today, openToday, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
                     if (todays.isEmpty()) {
                         Text("Nothing planned. Tap + to add something.", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
                     }
@@ -209,9 +353,7 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
                             }
                             when (item) {
                                 is AgendaItem.EventItem -> EventRow(item, { a.openEvent(item) }, onPrimary = isNext)
-                                is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) {
-                                    TaskRow(item.task, { a.toggle(item.task) }, { a.openTask(item.task) }, onPrimary = isNext)
-                                }
+                                is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) { RowFor(item.task, tree, a, onPrimary = isNext) }
                             }
                         }
                     }
@@ -227,9 +369,7 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
                 tomorrows.forEach { item ->
                     when (item) {
                         is AgendaItem.EventItem -> EventRow(item, { a.openEvent(item) })
-                        is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) {
-                            TaskRow(item.task, { a.toggle(item.task) }, { a.openTask(item.task) })
-                        }
+                        is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) { RowFor(item.task, tree, a) }
                     }
                 }
             }
@@ -240,14 +380,14 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions) {
 // ---- Tasks ----
 
 @Composable
-private fun SwipeTask(task: Task, a: Actions) {
+private fun Swipeable(task: Task, a: Actions, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         when (v) {
             SwipeToDismissBoxValue.StartToEnd -> a.toggle(task)
             SwipeToDismissBoxValue.EndToStart -> a.moveToTomorrow(task)
             else -> Unit
         }
-        false // The list redraws from the data; the row snaps back.
+        false
     })
     SwipeToDismissBox(
         state = state,
@@ -261,93 +401,89 @@ private fun SwipeTask(task: Task, a: Actions) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (toStart) Arrangement.End else Arrangement.Start,
             ) {
-                Text(
-                    if (toStart) "Tomorrow" else "Done",
-                    style = Type.label,
-                    color = if (toStart) colors.onSecondaryContainer else colors.onPrimaryContainer,
-                )
+                Text(if (toStart) "Tomorrow" else "Done", style = Type.label, color = if (toStart) colors.onSecondaryContainer else colors.onPrimaryContainer)
             }
         },
-    ) {
-        Box(Modifier.background(colors.surfaceContainer)) {
-            TaskRow(task, { a.toggle(task) }, { a.openTask(task) })
-        }
-    }
+    ) { Box(Modifier.background(colors.surfaceContainer)) { content() } }
 }
 
+/** The day a task counts as due: its own, or for a parent with none, its earliest open subtask's. */
+private fun effectiveDue(t: Task, tree: Tree): Long? =
+    t.dueDay ?: tree.descendants(t.id).filter { !it.done }.mapNotNull { it.dueDay }.minOrNull()
+
 @Composable
-fun TasksPage(agenda: Agenda, version: Int, a: Actions) {
-    val today = LocalDate.now()
-    val open = load(version, emptyList()) { agenda.openTasksSorted() }
-    val done = load(version, emptyList()) { agenda.db.doneTasks(50) }
+fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConnection) {
+    val today = LocalDate.now().toEpochDay()
+    data class Data(val tree: Tree, val done: List<Task>)
+    val data = load(version, Data(Tree(emptyList()), emptyList())) { Data(agenda.tree(), agenda.db.doneTasks(50)) }
+    val tree = data.tree
     var showDone by rememberSaveable { mutableStateOf(false) }
     var hint by remember { mutableStateOf(!agenda.prefs.sp.getBoolean("swipe_hint_seen", false)) }
-    val t = today.toEpochDay()
-    val overdue = open.filter { it.isOverdue() }
-    val todays = open.filter { it.dueDay == t && !it.isOverdue() }
-    val upcoming = open.filter { (it.dueDay ?: 0L) > t }
-    val someday = open.filter { it.dueDay == null }
+    val open = remember { mutableStateMapOf<Long, Boolean>() }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom) {
-        item {
-            val over = if (overdue.isNotEmpty()) " · ${overdue.size} overdue" else ""
-            MainHeader("${open.size} open$over", "Tasks", 1, a.page, a.notifications, a.settings)
-        }
-        if (hint && open.isNotEmpty()) item {
+    // Your own tasks as trees (top level), plus epic tasks that have a date, shown with their path.
+    val roots = tree.all.filter { it.parentId == null && !it.isEpic && !it.done }
+    val epicDated = tree.all.filter { t ->
+        !t.done && !t.isEpic && t.dueDay != null && tree.epicOf(t) != null && tree.children(t.id).none { !it.done }
+    }
+    data class Entry(val task: Task, val due: Long?, val isRoot: Boolean)
+    val entries = roots.map { Entry(it, effectiveDue(it, tree), true) } + epicDated.map { Entry(it, it.dueDay, false) }
+    fun overdue(e: Entry) = (e.due != null && e.due < today) || (e.due == today && e.task.isOverdue())
+    val groups = listOf(
+        Triple("Overdue", Icons.Rounded.Error, entries.filter { overdue(it) }),
+        Triple("Today", Icons.Rounded.Today, entries.filter { it.due == today && !overdue(it) }),
+        Triple("Upcoming", Icons.Rounded.Event, entries.filter { (it.due ?: 0) > today }),
+        Triple("Someday", Icons.Rounded.NightsStay, entries.filter { it.due == null }),
+    ).map { (n, i, l) -> Triple(n, i, l.sortedWith(compareBy<Entry>({ it.due ?: Long.MAX_VALUE }, { it.task.dueMinute ?: 1440 }, { !it.task.important }))) }
+        .filter { it.third.isNotEmpty() }
+
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
+        if (hint && entries.isNotEmpty()) item {
             Row(
                 Modifier
-                    .padding(start = 12.dp, end = 12.dp, top = 20.dp)
+                    .padding(start = 12.dp, end = 12.dp)
                     .fillMaxWidth()
                     .background(colors.secondaryContainer, RoundedCornerShape(20.dp))
                     .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Swipe right for Done, left for Tomorrow",
-                    style = Type.small, color = colors.onSecondaryContainer, modifier = Modifier.weight(1f),
-                )
+                Text("Swipe right for Done, left for Tomorrow", style = Type.small, color = colors.onSecondaryContainer, modifier = Modifier.weight(1f))
                 IconButton(onClick = { hint = false; agenda.prefs.sp.edit().putBoolean("swipe_hint_seen", true).apply() }) {
                     Icon(Icons.Rounded.Close, "Dismiss", tint = colors.onSecondaryContainer)
                 }
             }
         }
-        if (open.isEmpty()) item {
-            Text(
-                "All clear. Tap + to add a task.", style = Type.body, color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, top = 24.dp),
-            )
+        if (entries.isEmpty()) item {
+            Text("All clear. Tap + to add a task.", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 24.dp))
         }
-        val groups = listOf(
-            Triple("Overdue", Icons.Rounded.Error, overdue),
-            Triple("Today", Icons.Rounded.Today, todays),
-            Triple("Upcoming", Icons.Rounded.Event, upcoming),
-            Triple("Someday", Icons.Rounded.NightsStay, someday),
-        ).filter { it.third.isNotEmpty() }
         groups.forEachIndexed { i, (name, icon, list) ->
             item(key = "g$name") {
-                SectionCard(
-                    name, icon, list.size, error = name == "Overdue",
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = if (i == 0) 16.dp else 12.dp),
-                ) {
-                    list.forEach { task -> androidx.compose.runtime.key(task.id) { SwipeTask(task, a) } }
+                SectionCard(name, icon, list.size, error = name == "Overdue", modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = if (i == 0) 8.dp else 12.dp)) {
+                    list.forEach { e ->
+                        androidx.compose.runtime.key(e.task.id) {
+                            if (e.isRoot && tree.hasChildren(e.task.id)) {
+                                TaskTree(e.task, tree, a, open)
+                            } else {
+                                Swipeable(e.task, a) { RowFor(e.task, tree, a) }
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (done.isNotEmpty()) item(key = "done") {
-            SectionCard(
-                null, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
-            ) {
+        if (data.done.isNotEmpty()) item(key = "done") {
+            SectionCard(null, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
                 Row(
                     Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.CheckCircle, null, tint = colors.primary, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Completed (${done.size})", style = Type.section, color = colors.onSurface, modifier = Modifier.weight(1f))
+                    Text("Completed (${data.done.size})", style = Type.section, color = colors.onSurface, modifier = Modifier.weight(1f))
                     Icon(if (showDone) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = colors.onSurfaceVariant)
                 }
                 AnimatedVisibility(showDone) {
-                    Column { done.forEach { task -> TaskRow(task, { a.toggle(task) }, { a.openTask(task) }) } }
+                    Column { data.done.forEach { t -> RowFor(t, tree, a) } }
                 }
             }
         }
@@ -357,21 +493,14 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions) {
 // ---- Calendar ----
 
 @Composable
-fun CalendarPage(agenda: Agenda, version: Int, a: Actions) {
+fun CalendarPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConnection) {
     val today = LocalDate.now()
     val zone = ZoneId.systemDefault()
     val items = load(version, emptyList()) { agenda.agenda(today, today.plusDays(27), includeOverdue = false) }
     val byDay = items.groupBy { it.day }
     val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = bottomRoom) {
-        item {
-            MainHeader(
-                "Next four weeks",
-                today.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault())),
-                2, a.page, a.notifications, a.settings,
-            )
-        }
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
         // The week at a glance.
         item {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {

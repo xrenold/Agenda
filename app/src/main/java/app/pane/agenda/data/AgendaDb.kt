@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Tasks and Agenda's own events, in one small SQLite file. */
-class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 1) {
+class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -26,7 +26,15 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 updated_at INTEGER NOT NULL,
                 nudges INTEGER NOT NULL DEFAULT 0,
                 last_nudge_at INTEGER,
-                snoozed_until INTEGER
+                snoozed_until INTEGER,
+                parent_id INTEGER,
+                is_epic INTEGER NOT NULL DEFAULT 0,
+                place TEXT NOT NULL DEFAULT '',
+                budget_on INTEGER,
+                planned INTEGER,
+                spent INTEGER,
+                paid INTEGER NOT NULL DEFAULT 0,
+                rel_days INTEGER
             )
             """.trimIndent()
         )
@@ -40,13 +48,22 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 start INTEGER NOT NULL,
                 "end" INTEGER NOT NULL,
                 all_day INTEGER NOT NULL DEFAULT 0,
-                remind_minutes INTEGER NOT NULL DEFAULT 10
+                remind_minutes INTEGER NOT NULL DEFAULT 10,
+                epic_id INTEGER
             )
             """.trimIndent()
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            listOf(
+                "parent_id INTEGER", "is_epic INTEGER NOT NULL DEFAULT 0", "place TEXT NOT NULL DEFAULT ''",
+                "budget_on INTEGER", "planned INTEGER", "spent INTEGER", "paid INTEGER NOT NULL DEFAULT 0", "rel_days INTEGER",
+            ).forEach { db.execSQL("ALTER TABLE tasks ADD COLUMN $it") }
+            db.execSQL("ALTER TABLE events ADD COLUMN epic_id INTEGER")
+        }
+    }
 
     // ---- Tasks ----
 
@@ -57,11 +74,22 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
 
     fun task(id: Long): Task? = tasks("id = ?", arrayOf(id.toString())).firstOrNull()
 
-    fun openTasks(): List<Task> = tasks("done = 0")
+    /** Open tasks, not counting epics themselves. */
+    fun openTasks(): List<Task> = tasks("done = 0 AND is_epic = 0")
+
+    /** Every task and epic, done or not. */
+    fun allTasks(): List<Task> = tasks()
+
+    fun epics(): List<Task> = tasks("is_epic = 1")
+
+    fun epicEvents(epicId: Long): List<OwnEvent> =
+        readableDatabase.query("events", null, "epic_id = ?", arrayOf(epicId.toString()), null, null, "start").use { c ->
+            buildList { while (c.moveToNext()) add(c.toEvent()) }
+        }
 
     /** Done tasks, newest first. */
     fun doneTasks(limit: Int = 50): List<Task> =
-        readableDatabase.query("tasks", null, "done = 1", null, null, null, "done_at DESC", limit.toString()).use { c ->
+        readableDatabase.query("tasks", null, "done = 1 AND is_epic = 0", null, null, null, "done_at DESC", limit.toString()).use { c ->
             buildList { while (c.moveToNext()) add(c.toTask()) }
         }
 
@@ -80,6 +108,14 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             put("nudges", task.nudges)
             put("last_nudge_at", task.lastNudgeAt)
             put("snoozed_until", task.snoozedUntil)
+            put("parent_id", task.parentId)
+            put("is_epic", if (task.isEpic) 1 else 0)
+            put("place", task.place)
+            put("budget_on", task.budgetOn?.let { if (it) 1 else 0 })
+            put("planned", task.planned)
+            put("spent", task.spent)
+            put("paid", if (task.paid) 1 else 0)
+            put("rel_days", task.relDays)
         }
         return if (task.id == 0L) {
             writableDatabase.insert("tasks", null, v)
@@ -91,6 +127,19 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
 
     fun deleteTask(id: Long) {
         writableDatabase.delete("tasks", "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Runs [block] in one transaction. */
+    fun <T> tx(block: () -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val r = block()
+            db.setTransactionSuccessful()
+            return r
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun Cursor.toTask() = Task(
@@ -108,6 +157,14 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         nudges = long("nudges")?.toInt() ?: 0,
         lastNudgeAt = long("last_nudge_at"),
         snoozedUntil = long("snoozed_until"),
+        parentId = long("parent_id"),
+        isEpic = long("is_epic") == 1L,
+        place = str("place"),
+        budgetOn = long("budget_on")?.let { it == 1L },
+        planned = long("planned"),
+        spent = long("spent"),
+        paid = long("paid") == 1L,
+        relDays = long("rel_days")?.toInt(),
     )
 
     // ---- Events ----
@@ -133,6 +190,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             put("\"end\"", event.end)
             put("all_day", if (event.allDay) 1 else 0)
             put("remind_minutes", event.remindMinutes)
+            put("epic_id", event.epicId)
         }
         return if (event.id == 0L) {
             writableDatabase.insert("events", null, v)
@@ -155,6 +213,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         end = long("end") ?: 0L,
         allDay = long("all_day") == 1L,
         remindMinutes = long("remind_minutes")?.toInt() ?: -1,
+        epicId = long("epic_id"),
     )
 
     private fun Cursor.long(col: String): Long? {

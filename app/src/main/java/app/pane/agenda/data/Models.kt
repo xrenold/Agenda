@@ -51,6 +51,21 @@ data class Task(
     val lastNudgeAt: Long? = null,
     /** No check-ins before this time. */
     val snoozedUntil: Long? = null,
+    /** The task this is a subtask of (or the epic it belongs to directly). */
+    val parentId: Long? = null,
+    /** An epic: a big planned event (a wedding) whose date is [dueDay] and whose tasks hang under it. */
+    val isEpic: Boolean = false,
+    /** Where an epic happens. */
+    val place: String = "",
+    /** Budget tracking: true / false set here, or null to follow the parent. */
+    val budgetOn: Boolean? = null,
+    /** Planned amount in rupees; null on a parent means "the sum of its subtasks". */
+    val planned: Long? = null,
+    /** Spent in rupees (for a task with no subtasks). */
+    val spent: Long? = null,
+    val paid: Boolean = false,
+    /** Due this many days before its epic's date; moves when the epic's date moves. */
+    val relDays: Int? = null,
 ) {
     val dueDate: LocalDate? get() = dueDay?.let { LocalDate.ofEpochDay(it) }
     val dueTime: LocalTime? get() = dueMinute?.let { LocalTime.of(it / 60, it % 60) }
@@ -75,6 +90,8 @@ data class Task(
 /** An event made in Agenda (not from a phone calendar). */
 data class OwnEvent(
     val id: Long = 0,
+    /** The epic this event belongs to, if any. */
+    val epicId: Long? = null,
     val title: String,
     val location: String = "",
     val notes: String = "",

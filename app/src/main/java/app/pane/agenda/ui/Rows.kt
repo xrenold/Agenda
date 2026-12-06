@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.pane.agenda.ui
 
 import androidx.compose.foundation.background
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
@@ -74,6 +78,11 @@ fun TaskRow(
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onPrimary: Boolean = false,
+    path: String? = null,
+    progress: Pair<Int, Int>? = null,
+    rel: String? = null,
+    money: String? = null,
+    moneyOver: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val late = task.isOverdue()
@@ -89,6 +98,7 @@ fun TaskRow(
             RoundCheck(done, "Mark ${task.title} done", error = late, onPrimary = onPrimary, onToggle = onToggle)
         }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            val dim = if (onPrimary) colors.onPrimaryContainer else colors.onSurfaceVariant
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     task.title,
@@ -99,35 +109,69 @@ fun TaskRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (!path.isNullOrEmpty()) {
+                    Text(
+                        "  · $path", style = Type.small, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
                 if (task.important && !done) {
                     Spacer(Modifier.width(8.dp))
                     Dot(colors.tertiary)
                 }
             }
             val due = if (late) lateText(task) else dueText(task)
-            if (done || due.isNotEmpty() || task.repeat != Repeat.NONE) {
-                Row(
+            val any = done || due.isNotEmpty() || task.repeat != Repeat.NONE || rel != null || money != null || progress != null
+            if (any) {
+                androidx.compose.foundation.layout.FlowRow(
                     Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val dim = if (onPrimary) colors.onPrimaryContainer else colors.onSurfaceVariant
                     when {
-                        done -> Text("Done", style = Type.small, color = dim)
+                        done -> Text("Done", style = Type.small, color = dim, modifier = Modifier.align(Alignment.CenterVertically))
                         late -> LatePill(due, Icons.Rounded.History)
-                        due.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        due.isNotEmpty() -> Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Schedule, null, tint = dim, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(due, style = Type.small, color = dim)
                         }
                     }
                     if (task.repeat != Repeat.NONE && !done) {
-                        Icon(Icons.Rounded.Repeat, "Repeats", tint = dim, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Repeat, "Repeats", tint = dim, modifier = Modifier.size(16.dp).align(Alignment.CenterVertically))
+                    }
+                    if (rel != null && !done) Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Link, null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(rel, style = Type.small, color = colors.primary)
+                    }
+                    if (money != null) Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Payments, null, tint = if (moneyOver) colors.error else dim, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(money, style = Type.small, color = if (moneyOver) colors.error else dim)
+                    }
+                    if (progress != null && progress.second > 0) Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${progress.first}/${progress.second}", style = Type.smallBold, color = dim)
+                        Spacer(Modifier.width(6.dp))
+                        ProgressBar(progress.first.toFloat() / progress.second, Modifier.width(48.dp))
                     }
                 }
             }
         }
         trailing?.invoke()
+    }
+}
+
+/** A thin rounded progress bar. */
+@Composable
+fun ProgressBar(fraction: Float, modifier: Modifier = Modifier, over: Boolean = false) {
+    Box(modifier.height(4.dp).background(colors.surfaceContainerHighest, RoundedCornerShape(2.dp))) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(4.dp)
+                .background(if (over) colors.error else colors.primary, RoundedCornerShape(2.dp))
+        )
     }
 }
 

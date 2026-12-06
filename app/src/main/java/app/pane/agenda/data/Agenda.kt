@@ -91,7 +91,9 @@ class Agenda private constructor(context: Context) {
 
     /** Open tasks in the order to work on them: overdue, today, upcoming, then someday. */
     fun openTasksSorted(): List<Task> {
-        val all = db.openTasks()
+        val tr = tree()
+        // An epic's undated tasks and sections live on the epic's page, not in the general lists.
+        val all = db.openTasks().filter { it.dueDay != null || tr.epicOf(it) == null }
         val dated = all.filter { it.dueDay != null }.sortedWith(
             compareBy<Task>({ it.dueDay }, { it.dueMinute ?: (24 * 60) }, { !it.important }, { it.createdAt })
         )
@@ -110,6 +112,7 @@ class Agenda private constructor(context: Context) {
         val rescheduled = old != null && (old.dueDay != task.dueDay || old.dueMinute != task.dueMinute)
         db.save(
             task.copy(
+                relDays = if (old != null && old.dueDay != task.dueDay) null else task.relDays,
                 updatedAt = System.currentTimeMillis(),
                 nudges = if (rescheduled) 0 else task.nudges,
                 lastNudgeAt = if (rescheduled) null else task.lastNudgeAt,
@@ -135,9 +138,96 @@ class Agenda private constructor(context: Context) {
             changed()
             return next
         }
-        db.save(t.copy(done = true, doneAt = now, updatedAt = now))
+        db.tx {
+            db.save(t.copy(done = true, doneAt = now, updatedAt = now))
+            // Ticking off a parent ticks off whatever was still open below it.
+            tree().descendants(t.id).filter { !it.done }.forEach { db.save(it.copy(done = true, doneAt = now, updatedAt = now)) }
+        }
         changed()
         return null
+    }
+
+    /** The parent of [id] if every one of its subtasks is now done, so it can be offered for closing. */
+    fun parentReadyToClose(id: Long): Task? {
+        val tr = tree()
+        val t = tr.byId[id] ?: return null
+        val parent = t.parentId?.let { tr.byId[it] } ?: return null
+        if (parent.done || parent.isEpic) return null
+        return parent.takeIf { tr.children(it.id).all { c -> c.done } }
+    }
+
+    // ---- Trees and epics ----
+
+    fun tree(): Tree = Tree(db.allTasks())
+
+    /** Adds a subtask under [parentId]; the title can carry a date ("tasting session 20 dec"). */
+    fun addSubtask(parentId: Long, line: String): Long {
+        val r = QuickParse.parse(line)
+        if (r.title.isBlank()) return 0
+        val id = db.save(
+            Task(
+                title = r.title, parentId = parentId,
+                dueDay = r.date?.toEpochDay(), dueMinute = r.time?.let { it.hour * 60 + it.minute },
+                repeat = r.repeat, important = r.important,
+            )
+        )
+        changed()
+        return id
+    }
+
+    /** Makes an epic, with its template's sections and tasks dated back from [date]. */
+    fun createEpic(
+        name: String, date: LocalDate, place: String,
+        budget: Boolean, total: Long?, template: Templates.Template,
+    ): Long {
+        val id = db.tx {
+            val epicId = db.save(
+                Task(title = name, isEpic = true, dueDay = date.toEpochDay(), place = place, budgetOn = budget, planned = total)
+            )
+            fun addItem(parent: Long, item: Templates.Item) {
+                val due = item.daysBefore?.let { date.minusDays(it.toLong()) }
+                val tid = db.save(Task(title = item.title, parentId = parent, dueDay = due?.toEpochDay(), relDays = item.daysBefore))
+                item.children.forEach { addItem(tid, it) }
+            }
+            template.sections.forEach { sec ->
+                val sid = db.save(Task(title = sec.title, parentId = epicId))
+                sec.items.forEach { addItem(sid, it) }
+            }
+            epicId
+        }
+        changed()
+        return id
+    }
+
+    /** Saves an epic; when its date moves, every task dated relative to it moves too. */
+    fun updateEpic(epic: Task) {
+        val old = db.task(epic.id)
+        db.tx {
+            db.save(epic.copy(updatedAt = System.currentTimeMillis()))
+            val newDay = epic.dueDate
+            if (old != null && newDay != null && old.dueDay != epic.dueDay) {
+                tree().descendants(epic.id).filter { it.relDays != null && !it.done }.forEach { t ->
+                    db.save(
+                        t.copy(
+                            dueDay = newDay.minusDays(t.relDays!!.toLong()).toEpochDay(),
+                            nudges = 0, lastNudgeAt = null, snoozedUntil = null,
+                        )
+                    )
+                }
+            }
+        }
+        changed()
+    }
+
+    /** Deletes a task or epic with everything below it, and the epic's events. */
+    fun deleteTree(id: Long) {
+        db.tx {
+            val tr = tree()
+            tr.descendants(id).forEach { db.deleteTask(it.id) }
+            if (tr.byId[id]?.isEpic == true) db.epicEvents(id).forEach { db.deleteEvent(it.id) }
+            db.deleteTask(id)
+        }
+        changed()
     }
 
     fun reopen(id: Long) {
@@ -151,10 +241,7 @@ class Agenda private constructor(context: Context) {
         if (t.done) reopen(id) else complete(id)
     }
 
-    fun deleteTask(id: Long) {
-        db.deleteTask(id)
-        changed()
-    }
+    fun deleteTask(id: Long) = deleteTree(id)
 
     /** Moves a task to tomorrow, keeping its time. */
     fun moveToTomorrow(id: Long) {

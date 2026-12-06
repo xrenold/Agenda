@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +44,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.pane.agenda.data.Agenda
 import app.pane.agenda.data.AgendaItem
@@ -50,7 +58,13 @@ import app.pane.agenda.remind.Notifier
 import app.pane.agenda.ui.Actions
 import app.pane.agenda.ui.AgendaTheme
 import app.pane.agenda.ui.CalendarPage
+import app.pane.agenda.ui.EpicScreen
+import app.pane.agenda.ui.EpicSheet
+import app.pane.agenda.ui.EpicsScreen
 import app.pane.agenda.ui.EventSheet
+import app.pane.agenda.ui.FixedHeader
+import app.pane.agenda.ui.greeting
+import app.pane.agenda.ui.load
 import app.pane.agenda.ui.NotificationsScreen
 import app.pane.agenda.ui.QuickAddSheet
 import app.pane.agenda.ui.SettingsScreen
@@ -98,7 +112,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private enum class Screen { MAIN, SETTINGS, NOTIFICATIONS }
+    private enum class Screen { MAIN, SETTINGS, NOTIFICATIONS, EPICS, EPIC }
 
     @Composable
     private fun Main(agenda: Agenda) {
@@ -107,9 +121,40 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
         var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
+        var epicFrom by rememberSaveable { mutableStateOf(Screen.MAIN) }
         var editingTask by remember { mutableStateOf<Task?>(null) }
         var editingEvent by remember { mutableStateOf<OwnEvent?>(null) }
         var adding by remember { mutableStateOf(false) }
+        var epicId by rememberSaveable { mutableLongStateOf(0L) }
+        var epicSheet by remember { mutableStateOf(false) }
+        var editingEpic by remember { mutableStateOf<Task?>(null) }
+
+        // The header's title shrinks as the content scrolls up.
+        val maxPx = with(LocalDensity.current) { 56.dp.toPx() }
+        var offset by remember { mutableFloatStateOf(0f) }
+        val collapse = remember(maxPx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (available.y >= 0) return Offset.Zero
+                    val new = (offset + available.y).coerceIn(-maxPx, 0f)
+                    val used = new - offset
+                    offset = new
+                    return Offset(0f, used)
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (available.y <= 0) return Offset.Zero
+                    val new = (offset + available.y).coerceIn(-maxPx, 0f)
+                    val used = new - offset
+                    offset = new
+                    return Offset(0f, used)
+                }
+            }
+        }
+        val counts = load(version, 0 to 0) {
+            val open = agenda.openTasksSorted()
+            open.size to open.count { it.isOverdue() }
+        }
 
         // First run: ask for calendar and notifications.
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -137,7 +182,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        BackHandler(enabled = screen != Screen.MAIN) { screen = Screen.MAIN }
+        BackHandler(enabled = screen != Screen.MAIN) {
+            screen = if (screen == Screen.EPIC && epicFrom == Screen.EPICS) Screen.EPICS else Screen.MAIN
+        }
         BackHandler(enabled = screen == Screen.MAIN && pager.currentPage != 0) {
             scope.launch { pager.animateScrollToPage(0) }
         }
@@ -157,10 +204,24 @@ class MainActivity : ComponentActivity() {
                     "Done: ${t.title}"
                 }
                 snackbar.currentSnackbarData?.dismiss()
+                val parent = withContext(Dispatchers.IO) { agenda.parentReadyToClose(t.id) }
+                if (parent != null) {
+                    if (snackbar.showSnackbar("All done. Close ${parent.title}?", actionLabel = "Close", withDismissAction = true) == SnackbarResult.ActionPerformed) {
+                        withContext(Dispatchers.IO) { agenda.complete(parent.id) }
+                    }
+                    return@launch
+                }
                 if (snackbar.showSnackbar(msg, actionLabel = "Undo", withDismissAction = false) == SnackbarResult.ActionPerformed) {
                     withContext(Dispatchers.IO) { agenda.restore(before) }
                 }
             }
+        }
+
+        fun openEpic(e: Task) {
+            epicFrom = if (screen == Screen.EPICS) Screen.EPICS else Screen.MAIN
+            epicId = e.id
+            editingTask = null
+            screen = Screen.EPIC
         }
 
         val actions = Actions(
@@ -192,24 +253,47 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-            page = { i -> scope.launch { pager.animateScrollToPage(i) } },
-            notifications = { screen = Screen.NOTIFICATIONS },
-            settings = { screen = Screen.SETTINGS },
+            openEpic = { openEpic(it) },
+            allEpics = { screen = Screen.EPICS },
+            newEpic = { editingEpic = null; epicSheet = true },
         )
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             AnimatedContent(targetState = screen, label = "screen") { s ->
                 Box(Modifier.fillMaxSize().systemBarsPadding()) {
                     when (s) {
-                        Screen.MAIN -> HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { p ->
-                            when (p) {
-                                0 -> TodayPage(agenda, version, actions)
-                                1 -> TasksPage(agenda, version, actions)
-                                else -> CalendarPage(agenda, version, actions)
+                        Screen.MAIN -> Column(Modifier.fillMaxSize()) {
+                            val today = java.time.LocalDate.now()
+                            val (overline, title) = when (pager.currentPage) {
+                                0 -> today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())) to greeting()
+                                1 -> (if (counts.second > 0) "${counts.first} open · ${counts.second} overdue" else "${counts.first} open") to "Tasks"
+                                else -> "Next four weeks" to today.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+                            }
+                            FixedHeader(
+                                overline, title, pager.currentPage, -offset / maxPx,
+                                { i -> scope.launch { pager.animateScrollToPage(i) } },
+                                { screen = Screen.NOTIFICATIONS },
+                                { screen = Screen.SETTINGS },
+                            )
+                            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { p ->
+                                when (p) {
+                                    0 -> TodayPage(agenda, version, actions, collapse)
+                                    1 -> TasksPage(agenda, version, actions, collapse)
+                                    else -> CalendarPage(agenda, version, actions, collapse)
+                                }
                             }
                         }
                         Screen.SETTINGS -> SettingsScreen(agenda) { screen = Screen.MAIN }
                         Screen.NOTIFICATIONS -> NotificationsScreen(agenda, version) { screen = Screen.MAIN }
+                        Screen.EPICS -> EpicsScreen(agenda, version, actions) { screen = Screen.MAIN }
+                        Screen.EPIC -> EpicScreen(
+                            agenda, version, epicId, actions,
+                            onBack = { screen = if (epicFrom == Screen.EPICS) Screen.EPICS else Screen.MAIN },
+                            onEdit = { editingEpic = it; epicSheet = true },
+                            onNewTask = { editingTask = it },
+                            onNewEvent = { editingEvent = it },
+                            onOpenEvent = { editingEvent = it },
+                        )
                     }
                 }
             }
@@ -234,7 +318,27 @@ class MainActivity : ComponentActivity() {
         }
 
         if (adding) QuickAddSheet(agenda, startAsEvent = pager.currentPage == 2) { adding = false }
-        editingTask?.let { t -> TaskSheet(agenda, t) { editingTask = null } }
+        editingTask?.let { t ->
+            androidx.compose.runtime.key(t.id) {
+                TaskSheet(
+                    agenda, t,
+                    onDone = { editingTask = null },
+                    onOpenTask = { next -> scope.launch { editingTask = withContext(Dispatchers.IO) { agenda.db.task(next.id) } ?: next } },
+                    onOpenEpic = { e -> openEpic(e) },
+                    onToggle = { toggle(it) },
+                    version = version,
+                )
+            }
+        }
+        if (epicSheet) EpicSheet(agenda, editingEpic) { id ->
+            epicSheet = false
+            if (id != null && editingEpic == null) {
+                epicFrom = if (screen == Screen.EPICS) Screen.EPICS else Screen.MAIN
+                epicId = id
+                screen = Screen.EPIC
+            }
+            editingEpic = null
+        }
         editingEvent?.let { e -> EventSheet(agenda, e) { editingEvent = null } }
     }
 

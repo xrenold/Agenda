@@ -42,22 +42,43 @@ import androidx.compose.ui.unit.dp
 
 val colors: ColorScheme @Composable get() = MaterialTheme.colorScheme
 
-/** Date line, big title, bell and settings, and the Today / Tasks / Calendar switch. */
+/**
+ * The main screens' header: date line, title, bell and settings, and the Today / Tasks / Calendar
+ * switch. It stays put while the pages slide under it. [collapse] (0 to 1) shrinks the title
+ * into a compact bar as the content scrolls up; the switch stays pinned.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainHeader(
+fun FixedHeader(
     overline: String,
     title: String,
     page: Int,
+    collapse: Float,
     onPage: (Int) -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(start = 4.dp, top = 12.dp)) {
-                Text(overline, style = Type.overline, color = colors.onSurfaceVariant)
-                Text(title, style = Type.display, color = colors.onSurface, modifier = Modifier.padding(top = 4.dp))
+    val f = collapse.coerceIn(0f, 1f)
+    Column(Modifier.background(colors.surface).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                if (f < 0.99f) {
+                    Text(
+                        overline, style = Type.overline, color = colors.onSurfaceVariant.copy(alpha = 1f - f),
+                        modifier = Modifier.height((20 * (1f - f)).dp),
+                    )
+                }
+                androidx.compose.animation.Crossfade(targetState = title, label = "title") { t ->
+                    Text(
+                        t,
+                        style = Type.display.copy(
+                            fontSize = androidx.compose.ui.unit.lerp(Type.display.fontSize, Type.title.fontSize, f),
+                            lineHeight = androidx.compose.ui.unit.lerp(Type.display.lineHeight, Type.title.lineHeight, f),
+                        ),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                }
             }
             IconButton(onClick = onNotifications) {
                 Icon(Icons.Rounded.Notifications, "Notifications", tint = colors.onSurfaceVariant)
@@ -67,7 +88,7 @@ fun MainHeader(
             }
         }
         val tabs = listOf("Today", "Tasks", "Calendar")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = (16 - 8 * f).dp)) {
             tabs.forEachIndexed { i, label ->
                 SegmentedButton(
                     selected = page == i,

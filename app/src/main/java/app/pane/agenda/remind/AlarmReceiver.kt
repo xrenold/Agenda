@@ -118,7 +118,7 @@ object Briefs {
         // One forgotten task a day, at most.
         if (agenda.prefs.nudges && agenda.prefs.lastStaleNudgeDay != today.toEpochDay()) {
             val now = System.currentTimeMillis()
-            agenda.db.openTasks().filter { CheckIns.isStale(it, now) }.minByOrNull { it.updatedAt }?.let { t ->
+            agenda.db.openTasks().filter { it.parentId == null && CheckIns.isStale(it, now) }.minByOrNull { it.updatedAt }?.let { t ->
                 Notifier.forgotten(context, t, (now - t.createdAt) / 86_400_000L)
                 agenda.db.save(t.copy(lastNudgeAt = now))
                 agenda.prefs.lastStaleNudgeDay = today.toEpochDay()
