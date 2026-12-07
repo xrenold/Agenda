@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -98,6 +99,7 @@ class Actions(
     val newEpic: () -> Unit,
     /** An expectation didn't happen: offer (or make) the follow-up. */
     val notYet: (Task) -> Unit,
+    val allTasks: () -> Unit = {},
 )
 
 @Composable
@@ -437,7 +439,9 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
             SectionCard("Any day", Icons.Rounded.NightsStay, anyDay.size, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
                 anyDay.take(8).forEach { t -> androidx.compose.runtime.key(t.id) { RowFor(t, tree, a) } }
                 if (anyDay.size > 8) {
-                    Text("+${anyDay.size - 8} more in Tasks", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 52.dp, top = 4.dp, bottom = 8.dp))
+                    TextButton(onClick = a.allTasks, modifier = Modifier.padding(start = 40.dp)) {
+                        Text("+${anyDay.size - 8} more · see all tasks", style = Type.label)
+                    }
                 }
             }
         }
@@ -466,7 +470,10 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
         !t.done && !t.isEpic && !t.isExpect && t.dueDay != null && tree.epicOf(t) != null && tree.children(t.id).none { !it.done }
     }
     data class Entry(val task: Task, val due: Long?, val isRoot: Boolean)
-    val entries = roots.map { Entry(it, effectiveDue(it, tree), true) } + epicDated.map { Entry(it, it.dueDay, false) }
+    // Undated to-dos inside epics can be done any day too.
+    val epicSomeday = tree.someday().filter { tree.epicOf(it) != null }
+    val entries = roots.map { Entry(it, effectiveDue(it, tree), true) } + epicDated.map { Entry(it, it.dueDay, false) } +
+        epicSomeday.map { Entry(it, null, false) }
     fun overdue(e: Entry) = (e.due != null && e.due < today) || (e.due == today && e.task.isOverdue())
     val groups = listOf(
         Triple("Overdue", Icons.Rounded.Error, entries.filter { overdue(it) }),
@@ -478,6 +485,15 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
         .filter { it.third.isNotEmpty() }
 
     LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
+        item(key = "all") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.FilledTonalButton(onClick = a.allTasks, modifier = Modifier.height(36.dp)) {
+                    Icon(Icons.Rounded.ViewList, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("All tasks", style = Type.label)
+                }
+            }
+        }
         if (entries.isEmpty() && waits.isEmpty()) item {
             Text("All clear. Tap + to add a task.", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 24.dp))
         }

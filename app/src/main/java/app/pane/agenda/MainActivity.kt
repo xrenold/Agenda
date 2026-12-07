@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private enum class Screen { MAIN, SETTINGS, NOTIFICATIONS, EPICS, EPIC }
+    private enum class Screen { MAIN, SETTINGS, NOTIFICATIONS, EPICS, EPIC, ALL_TASKS }
 
     @Composable
     private fun Main(agenda: Agenda) {
@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
         }
 
         BackHandler(enabled = screen != Screen.MAIN) {
-            screen = if (screen == Screen.EPIC && epicFrom == Screen.EPICS) Screen.EPICS else Screen.MAIN
+            screen = if (screen == Screen.EPIC) epicFrom else Screen.MAIN
         }
         BackHandler(enabled = screen == Screen.MAIN && pager.currentPage != 0) {
             scope.launch { pager.animateScrollToPage(0) }
@@ -247,7 +247,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun openEpic(e: Task) {
-            epicFrom = if (screen == Screen.EPICS) Screen.EPICS else Screen.MAIN
+            epicFrom = if (screen == Screen.EPICS || screen == Screen.ALL_TASKS) screen else Screen.MAIN
             epicId = e.id
             editingTask = null
             screen = Screen.EPIC
@@ -279,6 +279,7 @@ class MainActivity : ComponentActivity() {
             },
             openEpic = { openEpic(it) },
             allEpics = { screen = Screen.EPICS },
+            allTasks = { screen = Screen.ALL_TASKS },
             newEpic = { editingEpic = null; epicSheet = true },
             notYet = { e -> if (agenda.prefs.autoFollowUp) addFollowUp(e) else followUpFor = e },
         )
@@ -321,9 +322,10 @@ class MainActivity : ComponentActivity() {
                         Screen.SETTINGS -> SettingsScreen(agenda) { screen = Screen.MAIN }
                         Screen.NOTIFICATIONS -> NotificationsScreen(agenda, version) { screen = Screen.MAIN }
                         Screen.EPICS -> EpicsScreen(agenda, version, actions) { screen = Screen.MAIN }
+                        Screen.ALL_TASKS -> app.pane.agenda.ui.AllTasksScreen(agenda, version, actions) { screen = Screen.MAIN }
                         Screen.EPIC -> EpicScreen(
                             agenda, version, epicId, actions,
-                            onBack = { screen = if (epicFrom == Screen.EPICS) Screen.EPICS else Screen.MAIN },
+                            onBack = { screen = epicFrom },
                             onEdit = { editingEpic = it; epicSheet = true },
                             onNewTask = { editingTask = it },
                             onNewEvent = { editingEvent = it },
@@ -407,7 +409,7 @@ class MainActivity : ComponentActivity() {
         if (epicSheet) EpicSheet(agenda, editingEpic) { id ->
             epicSheet = false
             if (id != null && editingEpic == null) {
-                epicFrom = if (screen == Screen.EPICS) Screen.EPICS else Screen.MAIN
+                epicFrom = if (screen == Screen.EPICS || screen == Screen.ALL_TASKS) screen else Screen.MAIN
                 epicId = id
                 screen = Screen.EPIC
             }

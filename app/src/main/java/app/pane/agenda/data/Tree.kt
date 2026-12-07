@@ -82,13 +82,16 @@ class Tree(val all: List<Task>, val expenses: List<Expense> = emptyList()) {
     }
 
     /**
-     * Your own open tasks with no date anywhere in them: they can be done any day.
-     * Important ones first, then newest first. Epic tasks stay on their epic's page.
+     * Open tasks with no date anywhere in them: they can be done any day. Your own as top-level
+     * trees; in an epic, the actual to-dos (no open subtasks), not the sections that hold them.
+     * Important ones first, then your own before epic ones, then newest first.
      */
     fun someday(): List<Task> = all.filter { t ->
-        t.parentId == null && !t.isEpic && !t.done && !t.isExpect && t.dueDay == null &&
-            descendants(t.id).none { !it.done && it.dueDay != null }
-    }.sortedWith(compareBy<Task>({ !it.important }, { -it.createdAt }))
+        !t.isEpic && !t.done && !t.isExpect && t.dueDay == null && (
+            if (epicOf(t) == null) t.parentId == null && descendants(t.id).none { !it.done && it.dueDay != null }
+            else children(t.id).none { !it.done }
+        )
+    }.sortedWith(compareBy<Task>({ !it.important }, { epicOf(it) != null }, { -it.createdAt }))
 
     /** Expenses filed directly under [t] (for an epic: its unfiled ones). */
     fun expensesOf(t: Task): List<Expense> =
