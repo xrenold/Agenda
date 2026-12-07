@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -282,6 +283,9 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
     val next = todays.filter { isOpen(it, now) }.firstOrNull { (startsAt(it) ?: 0L) > now }
     val openToday = todays.count { isOpen(it, now) }
     val allClear = overdue.isEmpty() && openToday == 0
+    val someday = tree.someday()
+    val anyDayTop = someday.filter { it.important }
+    val anyDay = someday.filter { !it.important }
 
     LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
         // Epics strip.
@@ -338,6 +342,12 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                         }
                     }
                 }
+            }
+        }
+        // Important tasks with no date sit up top: they're worth doing today.
+        if (anyDayTop.isNotEmpty()) item {
+            SectionCard("Important, any day", Icons.Rounded.Star, anyDayTop.size, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+                anyDayTop.forEach { t -> androidx.compose.runtime.key(t.id) { RowFor(t, tree, a) } }
             }
         }
         if (allClear) {
@@ -419,6 +429,15 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                         is AgendaItem.EventItem -> EventRow(item, { a.openEvent(item) })
                         is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) { RowFor(item.task, tree, a) }
                     }
+                }
+            }
+        }
+        // No date: can be done any day, so they live under today and tomorrow.
+        if (anyDay.isNotEmpty()) item {
+            SectionCard("Any day", Icons.Rounded.NightsStay, anyDay.size, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+                anyDay.take(8).forEach { t -> androidx.compose.runtime.key(t.id) { RowFor(t, tree, a) } }
+                if (anyDay.size > 8) {
+                    Text("+${anyDay.size - 8} more in Tasks", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 52.dp, top = 4.dp, bottom = 8.dp))
                 }
             }
         }

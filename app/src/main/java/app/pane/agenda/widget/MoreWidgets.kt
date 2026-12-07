@@ -262,6 +262,17 @@ object MoreWidgets {
             )
             faces++
         }
+        val anyDay = s.tree.someday()
+        anyDay.take(4).forEachIndexed { i, t ->
+            v.addView(
+                R.id.flipper,
+                face(
+                    s, if (t.important) R.drawable.ic_w_star else R.drawable.ic_w_moon, "Any day",
+                    if (t.important) "important" else "no date", t.title, "", "${i + 1} of ${anyDay.size} any day", 1, t.id,
+                ),
+            )
+            faces++
+        }
         s.waits.take(4).forEachIndexed { i, e ->
             v.addView(
                 R.id.flipper,
@@ -460,9 +471,12 @@ object MoreWidgets {
             }
         s.todays.filterIsInstance<AgendaItem.TaskItem>().map { it.task }.filter { it.dueMinute == null || it.isOverdue() }
             .forEach { t -> lines += (if (t.isOverdue()) "Late  " else "To do  ") + t.title }
-        if (lines.isEmpty()) lines += "Nothing more today"
+        // Then things with no date, which can be done any day: important ones first.
+        val anyDay = s.tree.someday()
+        if (lines.isEmpty() && anyDay.isEmpty()) lines += "Nothing more today"
+        lines += anyDay.take(5).map { (if (it.important) "★ Any day  " else "Any day  ") + it.title }
         v.removeAllViews(R.id.lines)
-        lines.take(10).forEach { text ->
+        lines.take(14).forEach { text ->
             v.addView(R.id.lines, RemoteViews(pkg(s), R.layout.w_line).apply { setTextViewText(R.id.text, text) })
         }
         val density = s.context.resources.displayMetrics.density

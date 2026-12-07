@@ -226,13 +226,20 @@ object Widgets {
         header(v, R.drawable.ic_w_calendar, "Today", today.format(DAY), quickAdd(context, false))
         val room = rowsThatFit(h)
         val used = fill(v, context, room, todays.map { item -> { rowFor(context, item, zone, tree) } }, { "+$it more today" })
-        // Room left: a look at tomorrow.
-        val left = room - used
+        // Room left: a look at tomorrow, then things that can be done any day.
+        var left = room - used
         if (left >= 2 && tomorrows.isNotEmpty()) {
             v.addView(R.id.rows, label(context, "TOMORROW"))
-            tomorrows.take(left - 1).forEach { v.addView(R.id.rows, rowFor(context, it, zone, tree)) }
+            val n = tomorrows.take(left - 1)
+            n.forEach { v.addView(R.id.rows, rowFor(context, it, zone, tree)) }
+            left -= n.size + 1
         }
-        v.setViewVisibility(R.id.empty, if (todays.isEmpty() && tomorrows.isEmpty()) View.VISIBLE else View.GONE)
+        val anyDay = tree.someday()
+        if (left >= 2 && anyDay.isNotEmpty()) {
+            v.addView(R.id.rows, label(context, "ANY DAY"))
+            anyDay.take(left - 1).forEach { v.addView(R.id.rows, taskRow(context, it, today, tree)) }
+        }
+        v.setViewVisibility(R.id.empty, if (todays.isEmpty() && tomorrows.isEmpty() && anyDay.isEmpty()) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.empty, "Nothing planned. Tap + to add.")
         return v
     }

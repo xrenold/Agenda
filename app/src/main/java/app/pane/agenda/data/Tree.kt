@@ -81,6 +81,15 @@ class Tree(val all: List<Task>, val expenses: List<Expense> = emptyList()) {
         val unallocated: Long get() = if (plannedByHand) planned - childrenPlanned else 0
     }
 
+    /**
+     * Your own open tasks with no date anywhere in them: they can be done any day.
+     * Important ones first, then newest first. Epic tasks stay on their epic's page.
+     */
+    fun someday(): List<Task> = all.filter { t ->
+        t.parentId == null && !t.isEpic && !t.done && !t.isExpect && t.dueDay == null &&
+            descendants(t.id).none { !it.done && it.dueDay != null }
+    }.sortedWith(compareBy<Task>({ !it.important }, { -it.createdAt }))
+
     /** Expenses filed directly under [t] (for an epic: its unfiled ones). */
     fun expensesOf(t: Task): List<Expense> =
         if (t.isEpic) expenses.filter { it.epicId == t.id && (it.parentId == null || byId[it.parentId] == null) }
