@@ -139,6 +139,8 @@ class MainActivity : ComponentActivity() {
         var epicSheet by remember { mutableStateOf(false) }
         var editingEpic by remember { mutableStateOf<Task?>(null) }
         var followUpFor by remember { mutableStateOf<Task?>(null) }
+        // The week the Calendar page shows (its Sunday).
+        var calWeek by remember { mutableStateOf(app.pane.agenda.ui.weekStartOf(java.time.LocalDate.now())) }
         var viewingEvent by remember { mutableStateOf<AgendaItem.EventItem?>(null) }
 
         // The header's title shrinks as the content scrolls up.
@@ -290,7 +292,17 @@ class MainActivity : ComponentActivity() {
                             val (overline, title) = when (pager.currentPage) {
                                 0 -> today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())) to greeting()
                                 1 -> (if (counts.second > 0) "${counts.first} open · ${counts.second} overdue" else "${counts.first} open") to "Tasks"
-                                else -> "Next four weeks" to today.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+                                else -> {
+                                    val thisWeek = app.pane.agenda.ui.weekStartOf(today)
+                                    val mid = calWeek.plusDays(3)
+                                    when (calWeek) {
+                                        thisWeek -> "This week"
+                                        thisWeek.plusWeeks(1) -> "Next week"
+                                        thisWeek.minusWeeks(1) -> "Last week"
+                                        else -> calWeek.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())) + " – " +
+                                            calWeek.plusDays(6).format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+                                    } to mid.format(DateTimeFormatter.ofPattern(if (mid.year == today.year) "MMMM" else "MMMM yyyy", Locale.getDefault()))
+                                }
                             }
                             FixedHeader(
                                 overline, title, pager.currentPage, -offset / maxPx,
@@ -302,7 +314,7 @@ class MainActivity : ComponentActivity() {
                                 when (p) {
                                     0 -> TodayPage(agenda, version, actions, collapse)
                                     1 -> TasksPage(agenda, version, actions, collapse)
-                                    else -> CalendarPage(agenda, version, actions, collapse)
+                                    else -> CalendarPage(agenda, version, actions, collapse, calWeek) { calWeek = it }
                                 }
                             }
                         }

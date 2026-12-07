@@ -73,6 +73,7 @@ import app.pane.agenda.data.Tree
 import app.pane.agenda.data.relLabel
 import app.pane.agenda.data.rupeesShort
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
@@ -426,34 +427,6 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
 
 // ---- Tasks ----
 
-@Composable
-private fun Swipeable(task: Task, a: Actions, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-        when (v) {
-            SwipeToDismissBoxValue.StartToEnd -> a.toggle(task)
-            SwipeToDismissBoxValue.EndToStart -> a.moveToTomorrow(task)
-            else -> Unit
-        }
-        false
-    })
-    SwipeToDismissBox(
-        state = state,
-        backgroundContent = {
-            val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .background(if (toStart) colors.secondaryContainer else colors.primaryContainer, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (toStart) Arrangement.End else Arrangement.Start,
-            ) {
-                Text(if (toStart) "Tomorrow" else "Done", style = Type.label, color = if (toStart) colors.onSecondaryContainer else colors.onPrimaryContainer)
-            }
-        },
-    ) { Box(Modifier.background(colors.surfaceContainer)) { content() } }
-}
-
 /** The day a task counts as due: its own, or for a parent with none, its earliest open subtask's. */
 private fun effectiveDue(t: Task, tree: Tree): Long? =
     t.dueDay ?: tree.descendants(t.id).filter { !it.done }.mapNotNull { it.dueDay }.minOrNull()
@@ -465,7 +438,6 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
     val data = load(version, Data(Tree(emptyList()), emptyList())) { Data(agenda.tree(), agenda.db.doneTasks(50)) }
     val tree = data.tree
     var showDone by rememberSaveable { mutableStateOf(false) }
-    var hint by remember { mutableStateOf(!agenda.prefs.sp.getBoolean("swipe_hint_seen", false)) }
     val open = remember { mutableStateMapOf<Long, Boolean>() }
 
     // Your own tasks as trees (top level), plus epic tasks that have a date, shown with their path.
@@ -487,21 +459,6 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
         .filter { it.third.isNotEmpty() }
 
     LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
-        if (hint && entries.isNotEmpty()) item {
-            Row(
-                Modifier
-                    .padding(start = 12.dp, end = 12.dp)
-                    .fillMaxWidth()
-                    .background(colors.secondaryContainer, RoundedCornerShape(20.dp))
-                    .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Swipe right for Done, left for Tomorrow", style = Type.small, color = colors.onSecondaryContainer, modifier = Modifier.weight(1f))
-                IconButton(onClick = { hint = false; agenda.prefs.sp.edit().putBoolean("swipe_hint_seen", true).apply() }) {
-                    Icon(Icons.Rounded.Close, "Dismiss", tint = colors.onSecondaryContainer)
-                }
-            }
-        }
         if (entries.isEmpty() && waits.isEmpty()) item {
             Text("All clear. Tap + to add a task.", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, top = 24.dp))
         }
@@ -513,7 +470,7 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                             if (e.isRoot && tree.hasChildren(e.task.id)) {
                                 TaskTree(e.task, tree, a, open)
                             } else {
-                                Swipeable(e.task, a) { RowFor(e.task, tree, a) }
+                                RowFor(e.task, tree, a)
                             }
                         }
                     }
@@ -541,68 +498,118 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
 
 // ---- Calendar ----
 
+/** The Sunday a week starts on. */
+fun weekStartOf(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+
+private const val WEEK_PAGES = 1040
+private const val WEEK_HOME = 520
+
+/**
+ * One week at a time. Swipe the week strip (only the strip) to move between weeks; the list below
+ * follows. Tap a day to jump to it in the list.
+ */
 @Composable
-fun CalendarPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConnection) {
+fun CalendarPage(
+    agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConnection,
+    week: LocalDate, onWeek: (LocalDate) -> Unit,
+) {
     val today = LocalDate.now()
     val zone = ZoneId.systemDefault()
-    val items = load(version, emptyList()) { agenda.agenda(today, today.plusDays(27), includeOverdue = false) }
+    val home = weekStartOf(today)
+    val weekPager = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = WEEK_HOME + ChronoUnit.WEEKS.between(home, week).toInt()
+    ) { WEEK_PAGES }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // The strip drives the week; a week set from outside (the Today button) moves the strip.
+    androidx.compose.runtime.LaunchedEffect(weekPager.currentPage) {
+        onWeek(home.plusWeeks((weekPager.currentPage - WEEK_HOME).toLong()))
+    }
+    androidx.compose.runtime.LaunchedEffect(week) {
+        val target = WEEK_HOME + ChronoUnit.WEEKS.between(home, week).toInt()
+        if (weekPager.currentPage != target) weekPager.animateScrollToPage(target)
+    }
+    val items by produceState(emptyList<AgendaItem>(), version, week) {
+        value = withContext(Dispatchers.IO) { agenda.agenda(week, week.plusDays(6), includeOverdue = false) }
+    }
     val byDay = items.groupBy { it.day }
-    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+    val days = (0 until 7).map { week.plusDays(it.toLong()) }
 
-    LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
-        // The week at a glance.
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-                (0 until 7).forEach { i ->
-                    val d = weekStart.plusDays(i.toLong())
-                    val isToday = d == today
-                    val dots = byDay[d].orEmpty().take(3).map { dotColor(it) }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            d.format(DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault())),
-                            style = Type.tiny, color = colors.onSurfaceVariant,
-                        )
-                        Box(
-                            Modifier
-                                .padding(top = 6.dp)
-                                .size(40.dp)
-                                .background(if (isToday) colors.primaryContainer else Color.Transparent, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                d.dayOfMonth.toString(), style = Type.bodyMedium,
-                                color = when {
-                                    isToday -> colors.onPrimaryContainer
-                                    d.isBefore(today) -> colors.onSurfaceVariant.copy(alpha = 0.5f)
-                                    else -> colors.onSurface
-                                },
-                            )
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), state = list, contentPadding = bottomRoom) {
+        item(key = "strip") {
+            Column {
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = weekPager,
+                    modifier = Modifier.fillMaxWidth(),
+                    beyondViewportPageCount = 1,
+                ) { p ->
+                    val ws = home.plusWeeks((p - WEEK_HOME).toLong())
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)) {
+                        (0 until 7).forEach { i ->
+                            val d = ws.plusDays(i.toLong())
+                            val isToday = d == today
+                            val dots = if (ws == week) byDay[d].orEmpty().take(3).map { dotColor(it) } else emptyList()
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .clickable(enabled = ws == week) {
+                                        val idx = days.indexOf(d)
+                                        if (idx >= 0) scope.launch { list.animateScrollToItem(1 + idx) }
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(d.format(DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault())), style = Type.tiny, color = colors.onSurfaceVariant)
+                                Box(
+                                    Modifier
+                                        .padding(top = 6.dp)
+                                        .size(40.dp)
+                                        .background(if (isToday) colors.primaryContainer else Color.Transparent, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        d.dayOfMonth.toString(), style = Type.bodyMedium,
+                                        color = when {
+                                            isToday -> colors.onPrimaryContainer
+                                            d.isBefore(today) -> colors.onSurfaceVariant.copy(alpha = 0.5f)
+                                            else -> colors.onSurface
+                                        },
+                                    )
+                                }
+                                Row(Modifier.height(10.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    dots.forEach { c -> Dot(c, 5) }
+                                }
+                            }
                         }
-                        Row(Modifier.height(10.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            dots.forEach { c -> Dot(c, 5) }
-                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${week.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))} – " +
+                            week.plusDays(6).format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())) +
+                            "  ·  ${items.size} planned",
+                        style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    )
+                    if (week != home) {
+                        TextButton(onClick = { onWeek(home) }) { Text("This week", style = Type.label) }
                     }
                 }
             }
         }
-        if (byDay.isEmpty()) item {
-            Text("Nothing in the next four weeks.", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-        }
-        var lastWeek = -1L
-        byDay.forEach { (day, list) ->
-            val week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).toEpochDay()
-            if (week != lastWeek) {
-                lastWeek = week
-                val ws = LocalDate.ofEpochDay(week)
-                val label = if (ws == weekStart) "This week" else {
-                    val we = ws.plusDays(6)
-                    "${ws.dayOfMonth} – ${we.dayOfMonth} ${we.format(DateTimeFormatter.ofPattern("MMM", Locale.getDefault()))}"
-                }
-                item(key = "w$week") {
-                    Text(label, style = Type.smallBold, color = colors.onSurface, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
+        days.forEach { day ->
+            item(key = "d$day") {
+                val list2 = byDay[day].orEmpty()
+                if (list2.isEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())), style = Type.small, color = colors.onSurfaceVariant)
+                            Text(day.dayOfMonth.toString(), style = Type.title, color = if (day == today) colors.primary else colors.onSurfaceVariant)
+                        }
+                        Text("Nothing planned", style = Type.small, color = colors.onSurfaceVariant.copy(alpha = 0.7f))
+                    }
+                } else {
+                    DayBlock(day, today, list2, zone, a)
                 }
             }
-            item(key = "d$day") { DayBlock(day, today, list, zone, a) }
         }
     }
 }
