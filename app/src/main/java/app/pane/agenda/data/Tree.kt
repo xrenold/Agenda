@@ -6,7 +6,7 @@ import java.time.LocalDate
  * All tasks and epics, as a tree: who's whose parent, how far along each branch is, and how its
  * budget adds up. Built from one read of the table; cheap enough to rebuild after every change.
  */
-class Tree(val all: List<Task>) {
+class Tree(val all: List<Task>, val expenses: List<Expense> = emptyList()) {
     val byId: Map<Long, Task> = all.associateBy { it.id }
     private val kids: Map<Long?, List<Task>> = all.groupBy { it.parentId }
 
@@ -81,13 +81,19 @@ class Tree(val all: List<Task>) {
         val unallocated: Long get() = if (plannedByHand) planned - childrenPlanned else 0
     }
 
-    /** Planned and spent for [t], adding up its budgeted subtasks. */
+    /** Expenses filed directly under [t] (for an epic: its unfiled ones). */
+    fun expensesOf(t: Task): List<Expense> =
+        if (t.isEpic) expenses.filter { it.epicId == t.id && (it.parentId == null || byId[it.parentId] == null) }
+        else expenses.filter { it.parentId == t.id }
+
+    /** Planned and spent for [t], adding up its budgeted subtasks and its expenses. */
     fun money(t: Task): Money {
+        val own = expensesOf(t).sumOf { it.amount }
         val kids = children(t.id).filter { budgetOn(it) }
-        if (kids.isEmpty()) return Money(t.planned ?: 0, t.spent ?: 0, t.planned != null, 0)
+        if (kids.isEmpty()) return Money(t.planned ?: 0, (t.spent ?: 0) + own, t.planned != null, 0)
         val parts = kids.map { money(it) }
         val childPlanned = parts.sumOf { it.planned }
-        val childSpent = parts.sumOf { it.spent } + (t.spent ?: 0)
+        val childSpent = parts.sumOf { it.spent } + (t.spent ?: 0) + own
         return Money(t.planned ?: childPlanned, childSpent, t.planned != null, childPlanned)
     }
 

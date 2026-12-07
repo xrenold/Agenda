@@ -146,6 +146,7 @@ fun EpicScreen(
     var addingTo by remember { mutableStateOf<Long?>(null) }
     var line by remember { mutableStateOf("") }
     var newSection by remember { mutableStateOf(false) }
+    var editingExpense by remember { mutableStateOf<app.pane.agenda.data.Expense?>(null) }
 
     if (epic == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading…", color = colors.onSurfaceVariant) }
@@ -331,11 +332,53 @@ fun EpicScreen(
             }
             EpicTab.BUDGET -> {
                 item { BudgetSummary(epic, tree) }
+                // Expenses: money spent that isn't tied to a task.
+                val exps = tree.expenses.filter { it.epicId == epic.id }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Expenses" + if (exps.isNotEmpty()) "  ·  ${rupeesShort(exps.sumOf { it.amount })}" else "",
+                            style = Type.smallBold, color = colors.onSurface, modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { editingExpense = app.pane.agenda.data.Expense(epicId = epic.id, title = "", amount = 0) }) {
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add expense", style = Type.label)
+                        }
+                    }
+                    if (exps.isEmpty()) {
+                        Text(
+                            "Advances, deposits, purchases: anything spent that isn't a task.",
+                            style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+                items(exps, key = { "x${it.id}" }) { x ->
+                    val under = x.parentId?.let { tree.byId[it] }?.title ?: "General"
+                    Row(
+                        Modifier
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .fillMaxWidth()
+                            .background(colors.surfaceContainer, RoundedCornerShape(16.dp))
+                            .clickable { editingExpense = x }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(x.title, style = Type.body, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "$under · ${x.date.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))}" + if (!x.paid) " · not paid yet" else "",
+                                style = Type.small, color = colors.onSurfaceVariant, maxLines = 1,
+                            )
+                        }
+                        Text(rupees(x.amount), style = Type.bodyMedium, color = colors.onSurface)
+                    }
+                }
+                item {
+                    Text("Budgeted tasks, most over budget first", style = Type.smallBold, color = colors.onSurface, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp))
+                }
                 val lines = tree.budgetLines(epic.id).map { it to tree.money(it) }
                     .sortedByDescending { (_, m) -> m.spent - m.planned }
-                item {
-                    Text("Every budgeted task, most over budget first", style = Type.smallBold, color = colors.onSurface, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp))
-                }
                 items(lines, key = { "b${it.first.id}" }) { (t, m) ->
                     Row(
                         Modifier
@@ -406,6 +449,11 @@ fun EpicScreen(
         }
     }
 
+    editingExpense?.let { x ->
+        androidx.compose.runtime.key(x.id) {
+            ExpenseSheet(agenda, x, tree.children(epic.id)) { editingExpense = null }
+        }
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -651,6 +699,65 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                     Text(if (isNew) "Create epic" else "Save", style = Type.label)
                 }
             }
+        }
+    }
+    if (pickDate) PickDate(date, { date = it }, { pickDate = false })
+}
+
+
+// ---- Expense ----
+
+/** An expense on an epic: what, how much, under which section, when, and whether it's paid. */
+@Composable
+fun ExpenseSheet(agenda: Agenda, x: app.pane.agenda.data.Expense, sections: List<Task>, onDone: () -> Unit) {
+    val isNew = x.id == 0L
+    var title by remember { mutableStateOf(x.title) }
+    var amount by remember { mutableStateOf(if (x.amount > 0) x.amount.toString() else "") }
+    var under by remember { mutableStateOf(x.parentId) }
+    var date by remember { mutableStateOf(x.date) }
+    var paid by remember { mutableStateOf(x.paid) }
+    var notes by remember { mutableStateOf(x.notes) }
+    var pickDate by remember { mutableStateOf(false) }
+    val ok = title.isNotBlank() && (amount.toLongOrNull() ?: 0L) > 0
+
+    fun save() {
+        if (!ok) return
+        agenda.saveExpense(
+            x.copy(title = title.trim(), amount = amount.toLong(), parentId = under, day = date.toEpochDay(), paid = paid, notes = notes.trim())
+        )
+        onDone()
+    }
+
+    SheetFrame(onDone) {
+        Column(Modifier.imePadding()) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                Text(if (isNew) "New expense" else "Expense", style = Type.title, color = colors.onSurface)
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it }, label = { Text("What for") },
+                    placeholder = { Text("Florist advance") }, textStyle = Type.body, singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                )
+                MoneyField("Amount", amount, { amount = it }, "", Modifier.fillMaxWidth().padding(top = 12.dp))
+                Text("Filed under", style = Type.label, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("General", under == null) { under = null }
+                    sections.forEach { sec -> Chip(sec.title, under == sec.id) { under = sec.id } }
+                }
+                ListRow(
+                    "Date", date.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())),
+                    Icons.Rounded.CalendarToday, { pickDate = true },
+                ) { Chevron() }
+                ListRow("Paid", if (paid) "Money has gone out" else "Committed, not paid yet", Icons.Rounded.Payments, { paid = !paid }) {
+                    Switch(checked = paid, onCheckedChange = { paid = it })
+                }
+                OutlinedTextField(
+                    value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, textStyle = Type.body, minLines = 2,
+                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                )
+            }
+            SheetActions(!isNew, ok, { agenda.deleteExpense(x.id); onDone() }, { save() })
         }
     }
     if (pickDate) PickDate(date, { date = it }, { pickDate = false })

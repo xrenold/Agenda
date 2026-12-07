@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Tasks and Agenda's own events, in one small SQLite file. */
-class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 3) {
+class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -57,9 +57,29 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             )
             """.trimIndent()
         )
+        createExpenses(db)
+    }
+
+    private fun createExpenses(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS expenses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                epic_id INTEGER NOT NULL,
+                parent_id INTEGER,
+                title TEXT NOT NULL,
+                amount INTEGER NOT NULL,
+                day INTEGER NOT NULL,
+                paid INTEGER NOT NULL DEFAULT 1,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 4) createExpenses(db)
         if (oldVersion < 2) {
             listOf(
                 "parent_id INTEGER", "is_epic INTEGER NOT NULL DEFAULT 0", "place TEXT NOT NULL DEFAULT ''",
@@ -142,6 +162,56 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
     fun deleteTask(id: Long) {
         writableDatabase.delete("tasks", "id = ?", arrayOf(id.toString()))
     }
+
+    // ---- Expenses ----
+
+    fun expenses(epicId: Long? = null): List<Expense> =
+        readableDatabase.query(
+            "expenses", null, if (epicId != null) "epic_id = ?" else null, epicId?.let { arrayOf(it.toString()) },
+            null, null, "day DESC, id DESC",
+        ).use { c -> buildList { while (c.moveToNext()) add(c.toExpense()) } }
+
+    fun save(e: Expense): Long {
+        val v = ContentValues().apply {
+            put("epic_id", e.epicId)
+            put("parent_id", e.parentId)
+            put("title", e.title)
+            put("amount", e.amount)
+            put("day", e.day)
+            put("paid", if (e.paid) 1 else 0)
+            put("notes", e.notes)
+            put("created_at", e.createdAt)
+        }
+        return if (e.id == 0L) writableDatabase.insert("expenses", null, v) else {
+            writableDatabase.update("expenses", v, "id = ?", arrayOf(e.id.toString()))
+            e.id
+        }
+    }
+
+    fun deleteExpense(id: Long) {
+        writableDatabase.delete("expenses", "id = ?", arrayOf(id.toString()))
+    }
+
+    /** When a section or task goes, its expenses stay with the epic, unfiled. */
+    fun unfileExpenses(parentId: Long) {
+        writableDatabase.update("expenses", ContentValues().apply { putNull("parent_id") }, "parent_id = ?", arrayOf(parentId.toString()))
+    }
+
+    fun deleteEpicExpenses(epicId: Long) {
+        writableDatabase.delete("expenses", "epic_id = ?", arrayOf(epicId.toString()))
+    }
+
+    private fun Cursor.toExpense() = Expense(
+        id = long("id")!!,
+        epicId = long("epic_id") ?: 0L,
+        parentId = long("parent_id"),
+        title = str("title"),
+        amount = long("amount") ?: 0L,
+        day = long("day") ?: 0L,
+        paid = long("paid") == 1L,
+        notes = str("notes"),
+        createdAt = long("created_at") ?: 0L,
+    )
 
     /** Runs [block] in one transaction. */
     fun <T> tx(block: () -> T): T {

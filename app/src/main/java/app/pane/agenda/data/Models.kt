@@ -138,3 +138,20 @@ sealed class AgendaItem {
         override val sortTime: Long get() = if (allDay) Long.MIN_VALUE / 2 else start
     }
 }
+
+/** Money spent on an epic that isn't tied to a task: an advance, a deposit, a purchase. */
+data class Expense(
+    val id: Long = 0,
+    val epicId: Long,
+    /** The section or task it's filed under; null for the epic's general spending. */
+    val parentId: Long? = null,
+    val title: String,
+    /** In rupees. */
+    val amount: Long,
+    val day: Long = java.time.LocalDate.now().toEpochDay(),
+    val paid: Boolean = true,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val date: LocalDate get() = LocalDate.ofEpochDay(day)
+}

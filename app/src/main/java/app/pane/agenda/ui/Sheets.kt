@@ -624,7 +624,7 @@ fun TaskSheet(
                     Switch(checked = effectiveOn, onCheckedChange = { budgetOn = it })
                 }
                 if (effectiveOn && !live.isExpect) {
-                    val m = Tree(tree.all.filter { it.id != probe.id } + probe).money(probe)
+                    val m = Tree(tree.all.filter { it.id != probe.id } + probe, tree.expenses).money(probe)
                     val sumMode = budgetKids.isNotEmpty()
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MoneyField(

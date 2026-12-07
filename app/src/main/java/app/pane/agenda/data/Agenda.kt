@@ -199,7 +199,14 @@ class Agenda private constructor(context: Context) {
 
     // ---- Trees and epics ----
 
-    fun tree(): Tree = Tree(db.allTasks())
+    fun tree(): Tree = Tree(db.allTasks(), db.expenses())
+
+    fun saveExpense(e: Expense): Long = db.save(e).also { changed() }
+
+    fun deleteExpense(id: Long) {
+        db.deleteExpense(id)
+        changed()
+    }
 
     /** Adds a subtask under [parentId]; the title can carry a date ("tasting session 20 dec"). */
     fun addSubtask(parentId: Long, line: String): Long {
@@ -264,8 +271,13 @@ class Agenda private constructor(context: Context) {
     fun deleteTree(id: Long) {
         db.tx {
             val tr = tree()
-            tr.descendants(id).forEach { db.deleteTask(it.id) }
-            if (tr.byId[id]?.isEpic == true) db.epicEvents(id).forEach { db.deleteEvent(it.id) }
+            tr.descendants(id).forEach { db.deleteTask(it.id); db.unfileExpenses(it.id) }
+            if (tr.byId[id]?.isEpic == true) {
+                db.epicEvents(id).forEach { db.deleteEvent(it.id) }
+                db.deleteEpicExpenses(id)
+            } else {
+                db.unfileExpenses(id)
+            }
             db.deleteTask(id)
         }
         changed()
