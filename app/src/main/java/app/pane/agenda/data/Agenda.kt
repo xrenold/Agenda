@@ -225,15 +225,16 @@ class Agenda private constructor(context: Context) {
 
     /** Makes an epic, with its template's sections and tasks dated back from [date]. */
     fun createEpic(
-        name: String, date: LocalDate, place: String,
+        name: String, date: LocalDate?, place: String,
         budget: Boolean, total: Long?, template: Templates.Template,
     ): Long {
         val id = db.tx {
             val epicId = db.save(
-                Task(title = name, isEpic = true, dueDay = date.toEpochDay(), place = place, budgetOn = budget, planned = total)
+                Task(title = name, isEpic = true, dueDay = date?.toEpochDay(), place = place, budgetOn = budget, planned = total)
             )
             fun addItem(parent: Long, item: Templates.Item) {
-                val due = item.daysBefore?.let { date.minusDays(it.toLong()) }
+                // With no epic date yet, they keep their offset and get dated when it's set.
+                val due = item.daysBefore?.let { date?.minusDays(it.toLong()) }
                 val tid = db.save(Task(title = item.title, parentId = parent, dueDay = due?.toEpochDay(), relDays = item.daysBefore))
                 item.children.forEach { addItem(tid, it) }
             }

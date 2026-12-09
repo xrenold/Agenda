@@ -235,13 +235,15 @@ fun EpicCard(e: Task, tree: Tree, onOpen: () -> Unit, modifier: Modifier = Modif
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
             Text(
                 when {
+                    e.dueDate == null -> if (total == 0) "—" else "${done * 100 / total}%"
                     days > 0 -> days.toString()
                     days == 0L -> "Today"
                     else -> "Done"
                 },
                 style = Type.display.copy(fontSize = 30.sp, lineHeight = 32.sp), color = colors.onSurface,
             )
-            if (days > 0) Text(if (days == 1L) " day to go" else " days to go", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            if (e.dueDate == null) Text(if (total == 0) " no tasks yet" else " done", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            if (e.dueDate != null && days > 0) Text(if (days == 1L) " day to go" else " days to go", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (slipping > 0) {

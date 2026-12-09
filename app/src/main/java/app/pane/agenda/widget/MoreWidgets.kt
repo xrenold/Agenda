@@ -70,7 +70,8 @@ object MoreWidgets {
             tree.all.filter { it.isExpect && !it.done }.sortedWith(compareBy({ it.dueDay ?: Long.MAX_VALUE }, { it.dueMinute ?: 1440 }))
         }
         val epics: List<Task> by lazy {
-            tree.all.filter { it.isEpic && !it.done && (it.dueDay ?: Long.MAX_VALUE) >= today.toEpochDay() }.sortedBy { it.dueDay }
+            // Dated ones soonest first, then ones with no date.
+            tree.all.filter { it.isEpic && !it.done && (it.dueDay ?: Long.MAX_VALUE) >= today.toEpochDay() }.sortedBy { it.dueDay ?: Long.MAX_VALUE }
         }
         val eveningMode: Boolean get() = LocalTime.now().let { it.hour * 60 + it.minute } >= agenda.prefs.eveningMinute
     }
@@ -129,11 +130,17 @@ object MoreWidgets {
             v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0))
             return v
         }
-        val days = ChronoUnit.DAYS.between(s.today, epic.dueDate)
-        Widgets.header(v, R.drawable.ic_w_flag, epic.title, epic.dueDate?.let { dShort(it) } ?: "")
-        v.setTextViewText(R.id.big, if (days == 0L) "Today" else days.toString())
-        v.setTextViewText(R.id.big_unit, if (days == 0L) "" else if (days == 1L) "day to go" else "days to go")
         val (done, total) = s.tree.progress(epic.id)
+        Widgets.header(v, R.drawable.ic_w_flag, epic.title, epic.dueDate?.let { dShort(it) } ?: "")
+        if (epic.dueDate == null) {
+            // No date: show how far along instead of a countdown.
+            v.setTextViewText(R.id.big, if (total == 0) "—" else "${done * 100 / total}%")
+            v.setTextViewText(R.id.big_unit, "no date")
+        } else {
+            val days = ChronoUnit.DAYS.between(s.today, epic.dueDate)
+            v.setTextViewText(R.id.big, if (days == 0L) "Today" else days.toString())
+            v.setTextViewText(R.id.big_unit, if (days == 0L) "" else if (days == 1L) "day to go" else "days to go")
+        }
         v.setProgressBar(R.id.bar, 1000, if (total == 0) 0 else done * 1000 / total, false)
         v.setTextViewText(R.id.line1, if (total == 0) "No tasks yet" else "${done * 100 / total}% done · $done of $total")
         val slipping = s.tree.slipping(epic.id).size

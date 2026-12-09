@@ -204,12 +204,22 @@ fun EpicScreen(
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                        if (epic.dueDate == null) {
+                            // No date: no countdown, just how far along it is.
+                            Text(
+                                if (total == 0) "—" else "${done * 100 / total}%",
+                                style = Type.display.copy(fontSize = 64.sp, lineHeight = 64.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+                                color = colors.onSurface,
+                            )
+                            Text(if (total == 0) " no tasks yet" else " done · no date", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+                        } else {
                         Text(
                             if (days > 0) days.toString() else if (days == 0L) "Today" else "Done",
                             style = Type.display.copy(fontSize = 64.sp, lineHeight = 64.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
                             color = colors.onSurface,
                         )
                         if (days > 0) Text(if (days == 1L) " day to go" else " days to go", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+                        }
                     }
                     ProgressRing(if (total == 0) 0f else done.toFloat() / total, size = 88, stroke = 8, textSize = 18)
                 }
@@ -592,7 +602,7 @@ private fun BudgetSummary(epic: Task, tree: Tree) {
 fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
     val isNew = epic == null
     var name by remember { mutableStateOf(epic?.title ?: "") }
-    var date by remember { mutableStateOf(epic?.dueDate ?: LocalDate.now().plusMonths(3)) }
+    var date by remember { mutableStateOf<LocalDate?>(if (epic == null) null else epic.dueDate) }
     var place by remember { mutableStateOf(epic?.place ?: "") }
     var budget by remember { mutableStateOf(epic?.budgetOn ?: false) }
     var total by remember { mutableStateOf(epic?.planned?.toString() ?: "") }
@@ -605,7 +615,7 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
             val id = agenda.createEpic(name.trim(), date, place.trim(), budget, total.toLongOrNull(), template)
             onDone(id)
         } else {
-            agenda.updateEpic(epic.copy(title = name.trim(), dueDay = date.toEpochDay(), place = place.trim(), budgetOn = budget, planned = total.toLongOrNull()))
+            agenda.updateEpic(epic.copy(title = name.trim(), dueDay = date?.toEpochDay(), place = place.trim(), budgetOn = budget, planned = total.toLongOrNull()))
             onDone(epic.id)
         }
     }
@@ -624,7 +634,7 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                     // A read-only field, so it lines up with Place; tapping anywhere on it opens the picker.
                     Box(Modifier.weight(1f)) {
                         OutlinedTextField(
-                            value = date.format(DateTimeFormatter.ofPattern("EEE dd/MM/yy", Locale.getDefault())),
+                            value = date?.format(DateTimeFormatter.ofPattern("EEE dd/MM/yy", Locale.getDefault())) ?: "No date",
                             onValueChange = {}, readOnly = true, label = { Text("Date") },
                             leadingIcon = { Icon(Icons.Rounded.CalendarToday, null) },
                             textStyle = Type.body, singleLine = true, shape = RoundedCornerShape(12.dp),
@@ -639,7 +649,10 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (!isNew && epic?.dueDay != date.toEpochDay()) {
+                if (date != null) {
+                    TextButton(onClick = { date = null }, modifier = Modifier.padding(top = 2.dp)) { Text("Clear date", style = Type.label) }
+                }
+                if (!isNew && date != null && epic?.dueDay != date?.toEpochDay()) {
                     Text(
                         "Tasks dated relative to the epic move with it.",
                         style = Type.small, color = colors.primary, modifier = Modifier.padding(top = 6.dp),
@@ -684,7 +697,8 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                                 Icon(Icons.Rounded.Link, null, tint = colors.primary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "${template.taskCount} tasks dated relative to ${date.format(DMY)}. Move the date and they all move with it.",
+                                    date?.let { "${template.taskCount} tasks dated relative to ${it.format(DMY)}. Move the date and they all move with it." }
+                                        ?: "No date yet: tasks get their dates when you set one.",
                                     style = Type.small, color = colors.onSurface,
                                 )
                             }
@@ -692,7 +706,7 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                             template.sections.forEach { sec ->
                                 Text(sec.title, style = Type.bodyMedium, color = colors.onSurface, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
                                 sec.items.forEach { it ->
-                                    val d = it.daysBefore?.let { n -> date.minusDays(n.toLong()) }
+                                    val d = it.daysBefore?.let { n -> date?.minusDays(n.toLong()) }
                                     Row(Modifier.padding(vertical = 3.dp)) {
                                         Text(it.title, style = Type.small, color = colors.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         it.daysBefore?.let { n -> Text(relLabel(n), style = Type.small, color = colors.onSurfaceVariant) }
@@ -720,7 +734,7 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
             }
         }
     }
-    if (pickDate) PickDate(date, { date = it }, { pickDate = false })
+    if (pickDate) PickDate(date ?: LocalDate.now().plusMonths(3), { date = it }, { pickDate = false })
 }
 
 
