@@ -73,6 +73,8 @@ data class Task(
     val contactPhones: String = "",
     /** The follow-up task made when it didn't happen. */
     val followupId: Long? = null,
+    /** A section: a named group of tasks, in an epic or on its own. Not a to-do itself. */
+    val isSection: Boolean = false,
 ) {
     /** Phone numbers as their last 10 digits, for matching calls. */
     val phoneKeys: List<String> get() = contactPhones.split(',').map { it.filter(Char::isDigit).takeLast(10) }.filter { it.length >= 6 }

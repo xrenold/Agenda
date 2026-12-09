@@ -158,7 +158,8 @@ fun EpicScreen(
     val budgeted = tree.budgetOn(epic)
     val money = tree.money(epic)
     val days = daysTo(epic.dueDate)
-    val sections = tree.children(epic.id)
+    val sections = tree.sectionsOf(epic.id)
+    val loose = tree.looseTasksOf(epic.id)
     val tabs = if (budgeted) EpicTab.entries else EpicTab.entries.filter { it != EpicTab.BUDGET }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
@@ -171,6 +172,7 @@ fun EpicScreen(
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = colors.onSurfaceVariant) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Add task") }, onClick = { menu = false; tab = EpicTab.PLAN; newSection = false; addingTo = epic.id; line = "" })
                         DropdownMenuItem(text = { Text("Add section") }, onClick = { menu = false; tab = EpicTab.PLAN; newSection = true })
                         DropdownMenuItem(text = { Text(if (epic.done) "Reopen epic" else "Mark epic done") }, onClick = {
                             menu = false
@@ -256,6 +258,14 @@ fun EpicScreen(
 
         when (tab) {
             EpicTab.PLAN -> {
+                // Tasks that sit straight under the epic, in no section.
+                if (loose.isNotEmpty() || addingTo == epic.id) item(key = "loose") {
+                    LooseBlock(
+                        "Tasks", loose, tree, a, open, addingTo == epic.id, line, { line = it },
+                        { addingTo = if (addingTo == epic.id) null else epic.id; line = "" },
+                        { if (line.isNotBlank()) { agenda.addSubtask(epic.id, line); line = "" } },
+                    )
+                }
                 items(sections, key = { "s${it.id}" }) { s ->
                     SectionBlock(s, tree, a, open, addingTo == s.id, line, { line = it }, {
                         addingTo = if (addingTo == s.id) null else s.id; line = ""
@@ -270,16 +280,25 @@ fun EpicScreen(
                             singleLine = true, shape = RoundedCornerShape(16.dp), textStyle = Type.body,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = {
-                                if (line.isNotBlank()) agenda.addTask(Task(title = line.trim(), parentId = epic.id))
+                                if (line.isNotBlank()) agenda.addTask(Task(title = line.trim(), parentId = epic.id, isSection = true))
                                 line = ""; newSection = false
                             }),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                         )
                     } else {
-                        TextButton(onClick = { newSection = true; addingTo = null; line = "" }, modifier = Modifier.padding(start = 12.dp)) {
-                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Add section", style = Type.label)
+                        Row(Modifier.padding(start = 12.dp)) {
+                            if (loose.isEmpty() && addingTo != epic.id) {
+                                TextButton(onClick = { addingTo = epic.id; newSection = false; line = "" }) {
+                                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Add task", style = Type.label)
+                                }
+                            }
+                            TextButton(onClick = { newSection = true; addingTo = null; line = "" }) {
+                                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Add section", style = Type.label)
+                            }
                         }
                     }
                 }
@@ -451,7 +470,7 @@ fun EpicScreen(
 
     editingExpense?.let { x ->
         androidx.compose.runtime.key(x.id) {
-            ExpenseSheet(agenda, x, tree.children(epic.id)) { editingExpense = null }
+            ExpenseSheet(agenda, x, tree.sectionsOf(epic.id)) { editingExpense = null }
         }
     }
     if (confirmDelete) {
@@ -467,7 +486,7 @@ fun EpicScreen(
 
 /** One section of an epic's plan: its tasks as a tree, its count and budget, and a line to add a task. */
 @Composable
-private fun SectionBlock(
+internal fun SectionBlock(
     s: Task, tree: Tree, a: Actions, open: androidx.compose.runtime.snapshots.SnapshotStateMap<Long, Boolean>,
     adding: Boolean, line: String, onLine: (String) -> Unit, onToggleAdd: () -> Unit, onAdd: () -> Unit,
 ) {
@@ -761,4 +780,38 @@ fun ExpenseSheet(agenda: Agenda, x: app.pane.agenda.data.Expense, sections: List
         }
     }
     if (pickDate) PickDate(date, { date = it }, { pickDate = false })
+}
+
+
+/** Tasks that belong to no section: a card with their trees and a line to add more. */
+@Composable
+internal fun LooseBlock(
+    title: String, tasks: List<Task>, tree: Tree, a: Actions, open: androidx.compose.runtime.snapshots.SnapshotStateMap<Long, Boolean>,
+    adding: Boolean, line: String, onLine: (String) -> Unit, onToggleAdd: () -> Unit, onAdd: () -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainer, RoundedCornerShape(24.dp))
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)
+    ) {
+        Text(title, style = Type.title.copy(fontSize = 19.sp), color = colors.onSurface, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        tasks.forEach { t -> androidx.compose.runtime.key(t.id) { TaskTree(t, tree, a, open) } }
+        if (adding) {
+            OutlinedTextField(
+                value = line, onValueChange = onLine,
+                placeholder = { Text("Task, e.g. \"buy rings sat\"") },
+                singleLine = true, shape = RoundedCornerShape(12.dp), textStyle = Type.body,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onAdd() }),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+        }
+        TextButton(onClick = onToggleAdd) {
+            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (adding) "Done adding" else "Add task", style = Type.label)
+        }
+    }
 }

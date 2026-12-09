@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -230,7 +231,14 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(if (startAsEvent) AddKind.EVENT else null) }
     var picked by remember { mutableStateOf<Contacts.Person?>(null) }
-    val parsed = remember(text) { QuickParse.parse(text) }
+    var repeatPick by remember { mutableStateOf<Repeat?>(null) }
+    val parsed = remember(text, repeatPick) {
+        QuickParse.parse(text).let { r ->
+            val rep = repeatPick ?: r.repeat
+            // A repeat needs a first date: today if the line gives none.
+            r.copy(repeat = rep, date = r.date ?: if (rep != Repeat.NONE) LocalDate.now() else null)
+        }
+    }
     val kind = chosen ?: when {
         parsed.isExpect -> AddKind.EXPECT
         parsed.looksLikeEvent -> AddKind.EVENT
@@ -295,6 +303,19 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                     Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Title ", style = Type.small, color = colors.onSurfaceVariant)
                         Text("“${parsed.title}”", style = Type.smallBold, color = colors.onSurface)
+                    }
+                }
+            }
+            if (kind == AddKind.TASK) {
+                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Repeat, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    listOf(
+                        Repeat.NONE to "Once", Repeat.DAILY to "Daily", Repeat.WEEKDAYS to "Weekdays",
+                        Repeat.WEEKLY to "Weekly", Repeat.MONTHLY to "Monthly", Repeat.YEARLY to "Yearly",
+                    ).forEach { (r, l) ->
+                        Chip(l, parsed.repeat == r) { repeatPick = r }
+                        Spacer(Modifier.width(8.dp))
                     }
                 }
             }
@@ -462,6 +483,7 @@ fun TaskSheet(
     var date by remember(task.id) { mutableStateOf(task.dueDate) }
     var time by remember(task.id) { mutableStateOf(task.dueTime) }
     var repeat by remember(task.id) { mutableStateOf(task.repeat) }
+    var parentId by remember(task.id) { mutableStateOf(task.parentId) }
     var important by remember(task.id) { mutableStateOf(task.important) }
     var budgetOn by remember(task.id) { mutableStateOf(task.budgetOn) }
     var planned by remember(task.id) { mutableStateOf(task.planned?.toString() ?: "") }
@@ -487,7 +509,7 @@ fun TaskSheet(
         return live.copy(
             title = title.trim(), notes = notes.trim(),
             dueDay = d?.toEpochDay(), dueMinute = if (d == null) null else time?.let { it.hour * 60 + it.minute },
-            repeat = if (d == null) Repeat.NONE else repeat, important = important,
+            repeat = if (d == null) Repeat.NONE else repeat, important = important, parentId = parentId,
             budgetOn = budgetOn, planned = planned.toLongOrNull(), spent = spent.toLongOrNull(), paid = paid,
             contactName = who.name, contactPhones = who.phones,
         )
@@ -592,21 +614,41 @@ fun TaskSheet(
                     Chip("Someday", date == null) { date = null; time = null }
                     if (time != null) Chip("Any time", false) { time = null }
                 }
-                if (date != null) {
+                if (!live.isSection && kids.isEmpty()) {
                     Text("Repeat", style = Type.label, color = colors.onSurface, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             Repeat.NONE to "None", Repeat.DAILY to "Daily", Repeat.WEEKDAYS to "Weekdays",
                             Repeat.WEEKLY to "Weekly", Repeat.MONTHLY to "Monthly", Repeat.YEARLY to "Yearly",
-                        ).forEach { (r, l) -> Chip(l, repeat == r) { repeat = r } }
+                        ).forEach { (r, l) ->
+                            // A repeat needs a first date: today if none is set.
+                            Chip(l, repeat == r && (date != null || r == Repeat.NONE)) {
+                                repeat = r
+                                if (r != Repeat.NONE && date == null) date = today
+                            }
+                        }
                     }
-                    if (repeat != Repeat.NONE) {
-                        Text(repeatExplain(repeat, date!!), style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    if (repeat != Repeat.NONE && date != null) {
+                        Text(repeatExplain(repeat, date!!) + ". Ticking it off moves it to the next date.", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
                 HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 12.dp))
                 ListRow("Important", "Shows first and check-ins are firmer", Icons.Rounded.PriorityHigh, { important = !important }) {
                     Switch(checked = important, onCheckedChange = { important = it })
+                }
+                // Section: move a top-level task in or out of a section (within its epic, or your own).
+                val parentNow = task.parentId?.let { tree.byId[it] }
+                if (!live.isEpic && !live.isSection && !live.isExpect && (parentNow == null || parentNow.isEpic || parentNow.isSection)) {
+                    val epic = tree.epicOf(live) ?: parentNow?.takeIf { it.isEpic }
+                    val choices = if (epic != null) tree.sectionsOf(epic.id) else tree.ownSections().filter { !it.done }
+                    if (choices.isNotEmpty()) {
+                        Text("Section", style = Type.label, color = colors.onSurface, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val none = epic?.id
+                            Chip("None", parentId == none) { parentId = none }
+                            choices.forEach { sec -> Chip(sec.title, parentId == sec.id) { parentId = sec.id } }
+                        }
+                    }
                 }
 
                 // ---- Budget ----

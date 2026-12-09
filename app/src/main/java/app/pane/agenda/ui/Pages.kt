@@ -464,13 +464,17 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
     val open = remember { mutableStateMapOf<Long, Boolean>() }
 
     // Your own tasks as trees (top level), plus epic tasks that have a date, shown with their path.
-    val roots = tree.all.filter { it.parentId == null && !it.isEpic && !it.done && !it.isExpect }
+    val roots = tree.all.filter { it.parentId == null && !it.isEpic && !it.isSection && !it.done && !it.isExpect }
+    val sections = tree.ownSections().filter { !it.done }
+    var addingTo by remember { mutableStateOf<Long?>(null) }
+    var line by remember { mutableStateOf("") }
+    var newSection by remember { mutableStateOf(false) }
     val waits = tree.all.filter { it.isExpect && !it.done }.sortedWith(compareBy({ it.dueDay ?: Long.MAX_VALUE }, { it.dueMinute ?: 1440 }))
     val epicDated = tree.all.filter { t ->
-        !t.done && !t.isEpic && !t.isExpect && t.dueDay != null && tree.epicOf(t) != null && tree.children(t.id).none { !it.done }
+        !t.done && !t.isEpic && !t.isSection && !t.isExpect && t.dueDay != null && tree.groupOf(t) != null && tree.children(t.id).none { !it.done }
     }
     data class Entry(val task: Task, val due: Long?, val isRoot: Boolean)
-    // Undated to-dos inside epics can be done any day too.
+    // Undated to-dos inside epics can be done any day too. (Your own sections show theirs below.)
     val epicSomeday = tree.someday().filter { tree.epicOf(it) != null }
     val entries = roots.map { Entry(it, effectiveDue(it, tree), true) } + epicDated.map { Entry(it, it.dueDay, false) } +
         epicSomeday.map { Entry(it, null, false) }
@@ -486,7 +490,12 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
 
     LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
         item(key = "all") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                androidx.compose.material3.OutlinedButton(onClick = { newSection = true; addingTo = null; line = "" }, modifier = Modifier.height(36.dp)) {
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Section", style = Type.label)
+                }
                 androidx.compose.material3.FilledTonalButton(onClick = a.allTasks, modifier = Modifier.height(36.dp)) {
                     Icon(Icons.Rounded.ViewList, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -510,6 +519,31 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                         }
                     }
                 }
+            }
+        }
+        // Your own sections: groups of tasks, each with a line to add to it.
+        if (newSection) item(key = "newsec") {
+            androidx.compose.material3.OutlinedTextField(
+                value = line, onValueChange = { line = it }, placeholder = { Text("Section name, e.g. Home, Office") },
+                singleLine = true, shape = RoundedCornerShape(16.dp), textStyle = Type.body,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                    if (line.isNotBlank()) agenda.addTask(Task(title = line.trim(), isSection = true))
+                    line = ""; newSection = false
+                }),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+            )
+        }
+        items(sections, key = { "sec${it.id}" }) { s ->
+            Box(Modifier.padding(top = 6.dp)) {
+                SectionBlock(s, tree, a, open, addingTo == s.id, line, { line = it }, {
+                    addingTo = if (addingTo == s.id) null else s.id; line = ""
+                }, {
+                    if (line.isNotBlank()) { agenda.addSubtask(s.id, line); line = "" }
+                })
             }
         }
         if (data.done.isNotEmpty()) item(key = "done") {

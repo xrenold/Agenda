@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -51,7 +52,7 @@ fun AllTasksScreen(agenda: Agenda, version: Int, a: Actions, onBack: () -> Unit)
     var query by rememberSaveable { mutableStateOf("") }
     val open = remember { mutableStateMapOf<Long, Boolean>() }
 
-    val tasks = tree.all.filter { !it.isEpic }
+    val tasks = tree.all.filter { !it.isEpic && !it.isSection }
     fun keep(t: Task) = when (show) {
         Show.OPEN -> !t.done
         Show.DONE -> t.done
@@ -127,13 +128,25 @@ fun AllTasksScreen(agenda: Agenda, version: Int, a: Actions, onBack: () -> Unit)
                 waits.forEach { t -> androidx.compose.runtime.key(t.id) { RowFor(t, tree, a) } }
             }
         }
+        // Your own sections.
+        val ownSecs = tree.ownSections().filter { s -> tree.children(s.id).any { keepTree(it) } }
+        items(ownSecs, key = { "s${it.id}" }) { s ->
+            val roots = tree.children(s.id).filter { keepTree(it) }
+            SectionCard(
+                s.title, Icons.Rounded.Folder, tree.descendants(s.id).count { !it.isSection && keep(it) },
+                modifier = Modifier.padding(top = 12.dp),
+                action = { TextButton(onClick = { a.openTask(s) }) { Text("Edit", style = Type.label) } },
+            ) {
+                roots.forEach { t -> androidx.compose.runtime.key(t.id) { TaskTree(t, tree, a, open) } }
+            }
+        }
         // Each epic, with its sections and tasks.
         val epics = tree.all.filter { it.isEpic }.sortedWith(compareBy({ it.done }, { it.dueDay ?: Long.MAX_VALUE }))
         items(epics, key = { "e${it.id}" }) { e ->
             val roots = tree.children(e.id).filter { keepTree(it) }
             if (roots.isNotEmpty()) {
                 SectionCard(
-                    e.title, Icons.Rounded.Flag, tree.descendants(e.id).count { keep(it) },
+                    e.title, Icons.Rounded.Flag, tree.descendants(e.id).count { !it.isSection && keep(it) },
                     modifier = Modifier.padding(top = 12.dp),
                     action = { TextButton(onClick = { a.openEpic(e) }) { Text("Open", style = Type.label) } },
                 ) {
@@ -141,7 +154,7 @@ fun AllTasksScreen(agenda: Agenda, version: Int, a: Actions, onBack: () -> Unit)
                 }
             }
         }
-        if (mine.isEmpty() && waits.isEmpty() && epics.none { e -> tree.children(e.id).any { keepTree(it) } }) item {
+        if (mine.isEmpty() && waits.isEmpty() && ownSecs.isEmpty() && epics.none { e -> tree.children(e.id).any { keepTree(it) } }) item {
             Text("No tasks here.", style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 24.dp))
         }
     }

@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Tasks and Agenda's own events, in one small SQLite file. */
-class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 4) {
+class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -38,7 +38,8 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 is_expect INTEGER NOT NULL DEFAULT 0,
                 contact_name TEXT NOT NULL DEFAULT '',
                 contact_phones TEXT NOT NULL DEFAULT '',
-                followup_id INTEGER
+                followup_id INTEGER,
+                is_section INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -93,6 +94,11 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 "contact_phones TEXT NOT NULL DEFAULT ''", "followup_id INTEGER",
             ).forEach { db.execSQL("ALTER TABLE tasks ADD COLUMN $it") }
         }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE tasks ADD COLUMN is_section INTEGER NOT NULL DEFAULT 0")
+            // Until now everything straight under an epic was a section.
+            db.execSQL("UPDATE tasks SET is_section = 1 WHERE parent_id IN (SELECT id FROM tasks WHERE is_epic = 1)")
+        }
     }
 
     // ---- Tasks ----
@@ -105,7 +111,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
     fun task(id: Long): Task? = tasks("id = ?", arrayOf(id.toString())).firstOrNull()
 
     /** Open tasks, not counting epics themselves. */
-    fun openTasks(): List<Task> = tasks("done = 0 AND is_epic = 0")
+    fun openTasks(): List<Task> = tasks("done = 0 AND is_epic = 0 AND is_section = 0")
 
     /** Every task and epic, done or not. */
     fun allTasks(): List<Task> = tasks()
@@ -150,6 +156,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             put("contact_name", task.contactName)
             put("contact_phones", task.contactPhones)
             put("followup_id", task.followupId)
+            put("is_section", if (task.isSection) 1 else 0)
         }
         return if (task.id == 0L) {
             writableDatabase.insert("tasks", null, v)
@@ -253,6 +260,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         contactName = str("contact_name"),
         contactPhones = str("contact_phones"),
         followupId = long("followup_id"),
+        isSection = long("is_section") == 1L,
     )
 
     // ---- Events ----

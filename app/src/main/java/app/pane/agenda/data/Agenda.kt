@@ -238,7 +238,7 @@ class Agenda private constructor(context: Context) {
                 item.children.forEach { addItem(tid, it) }
             }
             template.sections.forEach { sec ->
-                val sid = db.save(Task(title = sec.title, parentId = epicId))
+                val sid = db.save(Task(title = sec.title, parentId = epicId, isSection = true))
                 sec.items.forEach { addItem(sid, it) }
             }
             epicId

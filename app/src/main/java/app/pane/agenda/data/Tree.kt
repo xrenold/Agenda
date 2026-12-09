@@ -37,7 +37,8 @@ class Tree(val all: List<Task>, val expenses: List<Expense> = emptyList()) {
 
     /** Done and total among everything below [id]. */
     fun progress(id: Long): Pair<Int, Int> {
-        val d = descendants(id)
+        // Sections are groups, not to-dos: they don't count.
+        val d = descendants(id).filter { !it.isSection }
         return d.count { it.done } to d.size
     }
 
@@ -87,11 +88,21 @@ class Tree(val all: List<Task>, val expenses: List<Expense> = emptyList()) {
      * Important ones first, then your own before epic ones, then newest first.
      */
     fun someday(): List<Task> = all.filter { t ->
-        !t.isEpic && !t.done && !t.isExpect && t.dueDay == null && (
-            if (epicOf(t) == null) t.parentId == null && descendants(t.id).none { !it.done && it.dueDay != null }
+        !t.isEpic && !t.isSection && !t.done && !t.isExpect && t.dueDay == null && (
+            if (groupOf(t) == null) t.parentId == null && descendants(t.id).none { !it.done && it.dueDay != null }
             else children(t.id).none { !it.done }
         )
     }.sortedWith(compareBy<Task>({ !it.important }, { epicOf(it) != null }, { -it.createdAt }))
+
+    /** The epic or section [t] sits in (nearest), if any. */
+    fun groupOf(t: Task): Task? = ancestors(t).lastOrNull { it.isEpic || it.isSection }
+
+    /** Your own sections: groups of tasks outside any epic. */
+    fun ownSections(): List<Task> = all.filter { it.isSection && it.parentId == null }.sortedBy { it.createdAt }
+
+    /** An epic's sections, and its tasks that sit straight under it. */
+    fun sectionsOf(epicId: Long): List<Task> = children(epicId).filter { it.isSection }
+    fun looseTasksOf(epicId: Long): List<Task> = children(epicId).filter { !it.isSection }
 
     /** Expenses filed directly under [t] (for an epic: its unfiled ones). */
     fun expensesOf(t: Task): List<Expense> =
