@@ -39,7 +39,9 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 contact_name TEXT NOT NULL DEFAULT '',
                 contact_phones TEXT NOT NULL DEFAULT '',
                 followup_id INTEGER,
-                is_section INTEGER NOT NULL DEFAULT 0
+                is_section INTEGER NOT NULL DEFAULT 0,
+                repeat_every INTEGER NOT NULL DEFAULT 1,
+                repeat_days INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -96,6 +98,8 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         }
         if (oldVersion < 5) {
             db.execSQL("ALTER TABLE tasks ADD COLUMN is_section INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE tasks ADD COLUMN repeat_every INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE tasks ADD COLUMN repeat_days INTEGER NOT NULL DEFAULT 0")
             // Until now everything straight under an epic was a section.
             db.execSQL("UPDATE tasks SET is_section = 1 WHERE parent_id IN (SELECT id FROM tasks WHERE is_epic = 1)")
         }
@@ -157,6 +161,8 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             put("contact_phones", task.contactPhones)
             put("followup_id", task.followupId)
             put("is_section", if (task.isSection) 1 else 0)
+            put("repeat_every", task.repeatEvery)
+            put("repeat_days", task.repeatDays)
         }
         return if (task.id == 0L) {
             writableDatabase.insert("tasks", null, v)
@@ -261,6 +267,8 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         contactPhones = str("contact_phones"),
         followupId = long("followup_id"),
         isSection = long("is_section") == 1L,
+        repeatEvery = (long("repeat_every") ?: 1L).toInt().coerceAtLeast(1),
+        repeatDays = (long("repeat_days") ?: 0L).toInt(),
     )
 
     // ---- Events ----

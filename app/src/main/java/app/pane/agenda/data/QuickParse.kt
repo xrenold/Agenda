@@ -29,6 +29,10 @@ object QuickParse {
         val isExpect: Boolean = false,
         /** Who it's expected from, when the line says ("Ravi"). */
         val who: String? = null,
+        /** Repeat every this many days/weeks/…: "every 2 weeks", "every other day". */
+        val every: Int = 1,
+        /** Weekly on these days ([Repeat.bit]s): "every mon and thu". */
+        val days: Int = 0,
     )
 
     private val EXPECT = Regex("^\\s*(?:i\\s+)?(?:expect(?:ing)?|waiting\\s+(?:on|for)|wait\\s+for)\\s+(.+)$", RegexOption.IGNORE_CASE)
@@ -71,6 +75,8 @@ object QuickParse {
         var date: LocalDate? = null
         var time: LocalTime? = null
         var repeat = Repeat.NONE
+        var every = 1
+        var days = 0
         var important = false
         var duration: Int? = null
 
@@ -91,13 +97,30 @@ object QuickParse {
         }
 
         // Repeats.
-        take("\\b(every\\s*day|daily)\\b") { repeat = Repeat.DAILY; true }
-        take("\\b(every\\s*weekday|weekdays)\\b") { repeat = Repeat.WEEKDAYS; true }
-        take("\\bevery\\s+($WD)\\b") { m ->
+        // "every mon and thu", "every other friday", "every mon, wed, fri".
+        take("\\bevery\\s+(other\\s+|alternate\\s+|(\\d+)\\s*(?:st|nd|rd|th)?\\s+)?((?:$WD)(?:\\s*(?:,|and|&)?\\s*(?:$WD))*)\\b") { m ->
+            val picked = Regex("[a-z]+").findAll(m.groupValues[3].lowercase()).mapNotNull { WEEKDAYS[it.value] }.toList()
+            if (picked.isEmpty()) return@take false
             repeat = Repeat.WEEKLY
-            date = nextOrSame(today, WEEKDAYS.getValue(m.groupValues[1].lowercase()))
+            every = when {
+                m.groupValues[2].isNotEmpty() -> m.groupValues[2].toInt().coerceIn(1, 52)
+                m.groupValues[1].isNotBlank() -> 2
+                else -> 1
+            }
+            if (picked.size > 1) days = picked.fold(0) { acc, d -> acc or Repeat.bit(d) }
+            date = picked.map { nextOrSame(today, it) }.min()
             true
         }
+        // "every 3 days", "every other week", "every 2 months".
+        take("\\bevery\\s+(other|alternate|\\d+)\\s+(day|week|month|year)s?\\b") { m ->
+            every = m.groupValues[1].toIntOrNull()?.coerceIn(1, 365) ?: 2
+            repeat = when (m.groupValues[2].lowercase()) {
+                "day" -> Repeat.DAILY; "week" -> Repeat.WEEKLY; "month" -> Repeat.MONTHLY; else -> Repeat.YEARLY
+            }
+            true
+        }
+        take("\\b(every\\s*day|daily)\\b") { repeat = Repeat.DAILY; true }
+        take("\\b(every\\s*weekday|weekdays)\\b") { repeat = Repeat.WEEKDAYS; true }
         take("\\b(every\\s*week|weekly)\\b") { repeat = Repeat.WEEKLY; true }
         take("\\b(every\\s*month|monthly)\\b") { repeat = Repeat.MONTHLY; true }
         take("\\b(every\\s*year|yearly|annually)\\b") { repeat = Repeat.YEARLY; true }
@@ -186,10 +209,10 @@ object QuickParse {
         if (isExpect) {
             val who = WHO_TO.find(title)?.groupValues?.get(1)?.takeIf { it.split(' ').size <= 3 }
                 ?: WHO_FROM.find(title)?.groupValues?.get(1)?.takeIf { it.split(' ').size <= 3 }
-            return Result(title, date, time, repeat, important, null, false, true, who?.let { words(it) })
+            return Result(title, date, time, repeat, important, null, false, true, who?.let { words(it) }, every, days)
         }
         val looksLikeEvent = time != null && (duration != null || EVENT_WORDS.containsMatchIn(input))
-        return Result(title, date, time, repeat, important, duration, looksLikeEvent)
+        return Result(title, date, time, repeat, important, duration, looksLikeEvent, every = every, days = days)
     }
 
     private fun partOfDay(word: String): LocalTime = when (word.lowercase()) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Payments
@@ -118,18 +119,17 @@ private fun ordinal(n: Int) = n.toString() + when {
     else -> "th"
 }
 
-/** "On the 6th of every month. Next: 06/01". */
-private fun repeatExplain(r: Repeat, d: LocalDate): String {
-    val next = r.next(d).format(NUM_DATE)
-    val day = d.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()))
-    return when (r) {
-        Repeat.NONE -> ""
-        Repeat.DAILY -> "Every day. Next: $next"
-        Repeat.WEEKDAYS -> "Monday to Friday. Next: $next"
-        Repeat.WEEKLY -> "Every $day. Next: $next"
-        Repeat.MONTHLY -> "On the ${ordinal(d.dayOfMonth)} of every month. Next: $next"
-        Repeat.YEARLY -> "Every year on ${d.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))}. Next: $next"
+/** "Every other month on the 6th. Next: 06/02". */
+private fun repeatExplain(r: Repeat, d: LocalDate, every: Int = 1, days: Int = 0): String {
+    if (r == Repeat.NONE) return ""
+    val next = r.next(d, every, days).format(NUM_DATE)
+    val what = Repeat.describe(r, every, days, d).replaceFirstChar { it.uppercase() }
+    val on = when (r) {
+        Repeat.MONTHLY -> " on the ${ordinal(d.dayOfMonth)}"
+        Repeat.YEARLY -> " on ${d.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))}"
+        else -> ""
     }
+    return "$what$on. Next: $next"
 }
 
 @Composable
@@ -235,8 +235,13 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
     val parsed = remember(text, repeatPick) {
         QuickParse.parse(text).let { r ->
             val rep = repeatPick ?: r.repeat
+            // Picking a different repeat than the line said drops the line's interval and days.
+            val keep = rep == r.repeat
             // A repeat needs a first date: today if the line gives none.
-            r.copy(repeat = rep, date = r.date ?: if (rep != Repeat.NONE) LocalDate.now() else null)
+            r.copy(
+                repeat = rep, every = if (keep) r.every else 1, days = if (keep) r.days else 0,
+                date = r.date ?: if (rep != Repeat.NONE) LocalDate.now() else null,
+            )
         }
     }
     val kind = chosen ?: when {
@@ -297,7 +302,7 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                 }
                 parsed.time?.let { ParsedChip(Icons.Rounded.Schedule, it.format(TIME)) }
                 parsed.durationMinutes?.let { ParsedChip(Icons.Rounded.History, if (it % 60 == 0) "${it / 60} h" else "$it min") }
-                if (parsed.repeat != Repeat.NONE) ParsedChip(Icons.Rounded.Repeat, parsed.repeat.label.replaceFirstChar { it.uppercase() })
+                if (parsed.repeat != Repeat.NONE) ParsedChip(Icons.Rounded.Repeat, Repeat.describe(parsed.repeat, parsed.every, parsed.days, parsed.date).replaceFirstChar { it.uppercase() })
                 if (parsed.important) ParsedChip(Icons.Rounded.PriorityHigh, "Important")
                 if (text.isNotBlank() && parsed.title.isNotBlank()) {
                     Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -350,7 +355,7 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                 when {
                     kind == AddKind.EXPECT -> "If it hasn't happened by then, Agenda asks, and offers a follow-up."
                     text.isNotBlank() && parsed.date == null -> "No date: it goes to Someday."
-                    else -> "Say when in plain words: tomorrow 5pm, fri, 12 dec, in 2 hours, every monday, ! for important. Start with \"expect\" to wait on someone."
+                    else -> "Say when in plain words: tomorrow 5pm, fri, 12 dec, in 2 hours, every mon and thu, every 2 weeks, ! for important. Start with \"expect\" to wait on someone."
                 },
                 style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp),
             )
@@ -484,6 +489,8 @@ fun TaskSheet(
     var time by remember(task.id) { mutableStateOf(task.dueTime) }
     var repeat by remember(task.id) { mutableStateOf(task.repeat) }
     var parentId by remember(task.id) { mutableStateOf(task.parentId) }
+    var every by remember(task.id) { mutableStateOf(task.repeatEvery) }
+    var repDays by remember(task.id) { mutableStateOf(task.repeatDays) }
     var important by remember(task.id) { mutableStateOf(task.important) }
     var budgetOn by remember(task.id) { mutableStateOf(task.budgetOn) }
     var planned by remember(task.id) { mutableStateOf(task.planned?.toString() ?: "") }
@@ -505,8 +512,12 @@ fun TaskSheet(
 
     /** The edited task, as it would be saved. */
     fun edited(): Task {
-        val d = date
+        // Weekly on chosen days: start on the first of them.
+        val weekly = date != null && repeat == Repeat.WEEKLY && repDays != 0
+        val d = if (weekly) Repeat.firstOn(date!!, repDays) else date
         return live.copy(
+            repeatEvery = if (repeat == Repeat.NONE || repeat == Repeat.WEEKDAYS) 1 else every,
+            repeatDays = if (repeat == Repeat.WEEKLY) repDays else 0,
             title = title.trim(), notes = notes.trim(),
             dueDay = d?.toEpochDay(), dueMinute = if (d == null) null else time?.let { it.hour * 60 + it.minute },
             repeat = if (d == null) Repeat.NONE else repeat, important = important, parentId = parentId,
@@ -623,13 +634,39 @@ fun TaskSheet(
                         ).forEach { (r, l) ->
                             // A repeat needs a first date: today if none is set.
                             Chip(l, repeat == r && (date != null || r == Repeat.NONE)) {
+                                if (r != repeat) { every = 1; repDays = 0 }
                                 repeat = r
                                 if (r != Repeat.NONE && date == null) date = today
                             }
                         }
                     }
+                    if (repeat != Repeat.NONE && repeat != Repeat.WEEKDAYS && date != null) {
+                        // Every N days / weeks / months / years.
+                        val unit = when (repeat) { Repeat.DAILY -> "day"; Repeat.WEEKLY -> "week"; Repeat.MONTHLY -> "month"; else -> "year" }
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Every", style = Type.body, color = colors.onSurface)
+                            IconButton(onClick = { if (every > 1) every-- }, enabled = every > 1) { Icon(Icons.Rounded.Remove, "Less") }
+                            Text("$every", style = Type.bodyMedium, color = colors.onSurface)
+                            IconButton(onClick = { if (every < 99) every++ }) { Icon(Icons.Rounded.Add, "More") }
+                            Text(if (every == 1) unit else unit + "s", style = Type.body, color = colors.onSurface)
+                        }
+                        if (repeat == Repeat.WEEKLY) {
+                            // On which days; none picked means the due date's own day.
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                java.time.DayOfWeek.entries.forEach { dw ->
+                                    val on = if (repDays == 0) dw == date!!.dayOfWeek else Repeat.hasDay(repDays, dw)
+                                    Chip(dw.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()), on) {
+                                        val base = if (repDays == 0) Repeat.bit(date!!.dayOfWeek) else repDays
+                                        val nextDays = base xor Repeat.bit(dw)
+                                        if (nextDays != 0) repDays = nextDays
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (repeat != Repeat.NONE && date != null) {
-                        Text(repeatExplain(repeat, date!!) + ". Ticking it off moves it to the next date.", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        val start = if (repeat == Repeat.WEEKLY && repDays != 0) Repeat.firstOn(date!!, repDays) else date!!
+                        Text(repeatExplain(repeat, start, every, repDays) + ". Ticking it off moves it to the next date.", style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
                 HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 12.dp))
@@ -931,7 +968,7 @@ private fun TaskView(
             val dateSub = buildList {
                 if (t.isOverdue()) add(if (t.isExpect) "Expected " + lateText(t).lowercase().replace(" late", " ago") else "Overdue: " + lateText(t).lowercase())
                 t.relDays?.let { r -> add(relLabel(r) + (tree.epicOf(t)?.let { " ${it.title}" } ?: "")) }
-                if (t.repeat != Repeat.NONE && t.dueDate != null) add(repeatExplain(t.repeat, t.dueDate!!))
+                if (t.repeat != Repeat.NONE && t.dueDate != null) add(repeatExplain(t.repeat, t.dueDate!!, t.repeatEvery, t.repeatDays))
             }.joinToString("\n").ifEmpty { null }
             ListRow(if (t.isExpect) "By $dateLine" else dateLine, dateSub, Icons.Rounded.CalendarToday)
             if (t.isExpect) {

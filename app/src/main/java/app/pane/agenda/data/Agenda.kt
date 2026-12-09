@@ -132,8 +132,8 @@ class Agenda private constructor(context: Context) {
         val now = System.currentTimeMillis()
         if (t.repeat != Repeat.NONE && t.dueDate != null) {
             val today = LocalDate.now()
-            var next = t.repeat.next(t.dueDate!!)
-            while (!next.isAfter(today)) next = t.repeat.next(next)
+            var next = t.nextDue(t.dueDate!!)
+            while (!next.isAfter(today)) next = t.nextDue(next)
             db.save(t.copy(dueDay = next.toEpochDay(), updatedAt = now, nudges = 0, lastNudgeAt = null, snoozedUntil = null))
             changed()
             return next
@@ -372,6 +372,8 @@ class Agenda private constructor(context: Context) {
                     dueDay = r.date?.toEpochDay(),
                     dueMinute = r.time?.let { it.hour * 60 + it.minute },
                     repeat = r.repeat,
+                    repeatEvery = r.every,
+                    repeatDays = r.days,
                     important = r.important,
                 )
             )

@@ -119,4 +119,40 @@ class QuickParseTest {
 
         assertFalse(p("call ravi tomorrow").isExpect)
     }
+
+    @Test fun repeatIntervalsAndDays() {
+        val gym = p("gym every mon and thu 7am")
+        assertEquals("Gym", gym.title)
+        assertEquals(Repeat.WEEKLY, gym.repeat)
+        assertEquals(Repeat.bit(java.time.DayOfWeek.MONDAY) or Repeat.bit(java.time.DayOfWeek.THURSDAY), gym.days)
+        assertEquals(LocalDate.of(2026, 12, 7), gym.date)
+
+        val plants = p("water plants every 3 days")
+        assertEquals("Water plants", plants.title)
+        assertEquals(Repeat.DAILY, plants.repeat)
+        assertEquals(3, plants.every)
+        assertEquals(LocalDate.of(2026, 12, 6), plants.date)
+
+        val sync = p("team sync every other friday")
+        assertEquals("Team sync", sync.title)
+        assertEquals(Repeat.WEEKLY, sync.repeat)
+        assertEquals(2, sync.every)
+        assertEquals(LocalDate.of(2026, 12, 11), sync.date)
+
+        val bill = p("pay bill every 2 months")
+        assertEquals(Repeat.MONTHLY, bill.repeat)
+        assertEquals(2, bill.every)
+    }
+
+    @Test fun nextDates() {
+        val monThu = Repeat.bit(java.time.DayOfWeek.MONDAY) or Repeat.bit(java.time.DayOfWeek.THURSDAY)
+        val mon = LocalDate.of(2026, 12, 7)
+        assertEquals(LocalDate.of(2026, 12, 10), Repeat.WEEKLY.next(mon, 1, monThu))
+        assertEquals(LocalDate.of(2026, 12, 14), Repeat.WEEKLY.next(LocalDate.of(2026, 12, 10), 1, monThu))
+        assertEquals(LocalDate.of(2026, 12, 21), Repeat.WEEKLY.next(LocalDate.of(2026, 12, 10), 2, monThu))
+        assertEquals(LocalDate.of(2026, 12, 21), Repeat.WEEKLY.next(mon, 2))
+        assertEquals(LocalDate.of(2026, 12, 10), Repeat.DAILY.next(mon, 3))
+        assertEquals("every Mon, Thu", Repeat.describe(Repeat.WEEKLY, 1, monThu, mon))
+        assertEquals("every other day", Repeat.describe(Repeat.DAILY, 2, 0, mon))
+    }
 }

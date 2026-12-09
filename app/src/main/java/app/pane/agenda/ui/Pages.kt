@@ -405,7 +405,7 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                             else Modifier
                         ) {
                             if (isNext) {
-                                Row(Modifier.padding(start = 58.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.padding(start = if (item is AgendaItem.TaskItem) 8.dp else 58.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.ArrowForward, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(inText(startsAt(item) ?: now, now), style = Type.smallBold, color = colors.onPrimaryContainer)
@@ -413,7 +413,7 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                             }
                             when (item) {
                                 is AgendaItem.EventItem -> EventRow(item, { a.openEvent(item) }, onPrimary = isNext)
-                                is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) { RowFor(item.task, tree, a, onPrimary = isNext) }
+                                is AgendaItem.TaskItem -> RowFor(item.task, tree, a, onPrimary = isNext)
                             }
                         }
                     }
@@ -429,7 +429,7 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                 tomorrows.forEach { item ->
                     when (item) {
                         is AgendaItem.EventItem -> EventRow(item, { a.openEvent(item) })
-                        is AgendaItem.TaskItem -> Box(Modifier.padding(start = 58.dp)) { RowFor(item.task, tree, a) }
+                        is AgendaItem.TaskItem -> RowFor(item.task, tree, a)
                     }
                 }
             }
