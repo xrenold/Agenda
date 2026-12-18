@@ -33,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -159,23 +162,42 @@ fun RoundCheck(checked: Boolean, label: String, error: Boolean = false, onPrimar
         onPrimary -> colors.onPrimaryContainer
         else -> colors.onSurfaceVariant
     }
+    // Tapping fills the circle with a little bounce first, then the task is ticked off.
+    var ticking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val shown = checked || ticking
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (ticking) 1.25f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f), label = "tick",
+    )
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Box(
         Modifier
             .size(48.dp)
-            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .clickable(role = Role.Checkbox) {
+                if (checked) onToggle() else if (!ticking) {
+                    ticking = true
+                    scope.launch {
+                        kotlinx.coroutines.delay(260)
+                        onToggle()
+                        kotlinx.coroutines.delay(400)
+                        ticking = false
+                    }
+                }
+            }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
                 .size(22.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
                 .then(
-                    if (checked) Modifier.background(colors.primary, CircleShape)
+                    if (shown) Modifier.background(colors.primary, CircleShape)
                     else Modifier.border(2.dp, ring, CircleShape)
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Icon(Icons.Rounded.Check, null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+            if (shown) Icon(Icons.Rounded.Check, null, tint = colors.onPrimary, modifier = Modifier.size(16.dp))
         }
     }
 }

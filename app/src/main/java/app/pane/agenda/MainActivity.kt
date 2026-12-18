@@ -256,6 +256,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        /** Changes several tasks at once, with one Undo for all of them. */
+        fun bulk(tasks: List<Task>, message: String, apply: (List<Task>) -> Unit) {
+            scope.launch {
+                val before = withContext(Dispatchers.IO) { tasks.mapNotNull { agenda.db.task(it.id) } }
+                withContext(Dispatchers.IO) { apply(before) }
+                snackbar.currentSnackbarData?.dismiss()
+                if (snackbar.showSnackbar(message, actionLabel = "Undo") == SnackbarResult.ActionPerformed) {
+                    withContext(Dispatchers.IO) { before.forEach { agenda.restore(it) } }
+                }
+            }
+        }
+
         fun delete(t: Task) {
             scope.launch {
                 val gone = withContext(Dispatchers.IO) { agenda.deleteWithUndo(t.id) }
@@ -419,6 +431,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (catchUp) app.pane.agenda.ui.CatchUpSheet(agenda, version, actions, { l, m, f -> bulk(l, m, f) }) { catchUp = false }
         datePickFor?.let { t ->
             app.pane.agenda.ui.PickDate(t.dueDate ?: java.time.LocalDate.now(), { d ->
                 change(t, "Moved to " + d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))) {
