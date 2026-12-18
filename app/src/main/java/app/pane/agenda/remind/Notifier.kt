@@ -24,6 +24,7 @@ object Notifier {
     const val CH_REMINDERS = "reminders"
     const val CH_CHECKINS = "checkins"
     const val CH_BRIEF = "brief"
+    const val CH_ROUTINES = "routines"
 
     private const val ID_MORNING = 1
     private const val ID_EVENING = 2
@@ -89,6 +90,11 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(CH_CHECKINS, "Check-ins", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Nudges about tasks that are overdue or forgotten"
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ROUTINES, "Routines", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "When a routine's time comes, a nudge, and a last call"
             }
         )
         nm.createNotificationChannel(
@@ -394,5 +400,48 @@ object Notifier {
         if (canMove) b.addAction(action(context, "Move all to tomorrow", ActionReceiver.MOVE_ALL))
         post(context, ID_EVENING, b.build())
         record(context, Logged(System.currentTimeMillis(), "Evening review", title, lines.joinToString("\n"), canMoveAll = canMove))
+    }
+
+    // ---- Routines ----
+
+    private fun routineId(id: Long) = 400_000 + id.toInt()
+
+    fun openRoutine(context: Context, routineId: Long, run: Boolean): PendingIntent {
+        val i = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(if (run) MainActivity.EXTRA_RUN_ROUTINE else MainActivity.EXTRA_ROUTINE, routineId)
+            .setData(android.net.Uri.parse("agenda://routine/$routineId/$run"))
+        return PendingIntent.getActivity(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** A routine reminder: Start, Snooze 15 min, Skip today (or Done, for a step with its own time). */
+    fun routine(context: Context, d: app.pane.agenda.data.RoutineDay, title: String, text: String, stepId: Long? = null) {
+        val r = d.routine
+        val b = builder(context, CH_ROUTINES, "routines")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setContentIntent(openRoutine(context, r.id, run = false))
+        if (stepId != null) {
+            b.addAction(action(context, "Done", ActionReceiver.ROUTINE_STEP, r.id, stepId))
+        } else {
+            b.addAction(Notification.Action.Builder(null, if (d.doneSteps == 0) "Start" else "Continue", openRoutine(context, r.id, run = true)).build())
+        }
+        b.addAction(action(context, "Snooze 15m", ActionReceiver.ROUTINE_SNOOZE, r.id, 15))
+        b.addAction(action(context, "Skip today", ActionReceiver.ROUTINE_SKIP, r.id))
+        post(context, routineId(r.id), b.build())
+        record(context, Logged(System.currentTimeMillis(), "Routine", title, text, 0))
+    }
+
+    fun cancelRoutine(context: Context, id: Long) = cancel(context, routineId(id))
+
+    fun routineReview(context: Context, lines: List<String>) {
+        val n = builder(context, CH_ROUTINES, "routines")
+            .setContentTitle(if (lines.size == 1) lines.first() else "${lines.size} routines not finished today")
+            .setContentText(lines.joinToString(" · "))
+            .setStyle(Notification.InboxStyle().also { st -> lines.forEach { st.addLine(it) } })
+            .setContentIntent(openApp(context))
+            .build()
+        post(context, 400_999, n)
     }
 }

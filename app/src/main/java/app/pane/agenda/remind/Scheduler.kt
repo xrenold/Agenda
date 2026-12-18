@@ -70,6 +70,33 @@ object Scheduler {
         // Widgets with times on them (next up, the day timeline) redraw every half hour.
         alarms += Alarm("tick/half", (now / 1_800_000L + 1) * 1_800_000L + 15_000L)
 
+        // Routines: the window opening, a nudge halfway, a last call, and steps with their own time.
+        runCatching {
+            val nowT = LocalTime.now(zone)
+            agenda.routines.all().filter { it.remind }.forEach { r ->
+                listOf(today, today.plusDays(1)).forEach { day ->
+                    if (!r.runsOn(day) || r.pausedOn(day)) return@forEach
+                    fun at(min: Int) = LocalDateTime.of(day, LocalTime.of((min / 60).coerceAtMost(23), min % 60)).atZone(zone).toInstant().toEpochMilli()
+                    val d = day.toEpochDay()
+                    val s = r.startMin
+                    val e = r.endMin
+                    if (s != null) {
+                        alarms += Alarm("routine/start/${r.id}/$d", at(s))
+                        if (e != null && e - s >= 30) alarms += Alarm("routine/nudge/${r.id}/$d", at(s + (e - s) / 2))
+                        if (e != null && e - s >= 60) alarms += Alarm("routine/last/${r.id}/$d", at(e - 30))
+                    } else {
+                        // Any time: one reminder in the evening if it's not done.
+                        alarms += Alarm("routine/last/${r.id}/$d", at(18 * 60))
+                    }
+                    agenda.routines.steps(r.id).filter { it.atMin != null }.forEach { st ->
+                        alarms += Alarm("routine/step/${r.id}/$d/${st.id}", at(st.atMin!!))
+                    }
+                }
+            }
+            prefs.routineSnoozes.forEach { (k, at) -> if (at > now) alarms += Alarm("routine/snooze/$k", at) }
+        }
+        alarms.removeAll { it.key.startsWith("routine/") && it.at <= now }
+
         // The next check-in, whichever task it's for.
         open.mapNotNull { CheckIns.nextAt(it, prefs, zone) }.minOrNull()?.let { at ->
             alarms += Alarm("checkin", maxOf(at, now + 30_000L))

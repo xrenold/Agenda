@@ -16,6 +16,9 @@ import android.widget.RemoteViews
 import app.pane.agenda.R
 import app.pane.agenda.data.Agenda
 import app.pane.agenda.data.AgendaItem
+import app.pane.agenda.data.DayStatus
+import app.pane.agenda.data.Routine
+import app.pane.agenda.remind.Notifier
 import app.pane.agenda.data.Task
 import app.pane.agenda.data.Tree
 import app.pane.agenda.data.rupeesShort
@@ -44,6 +47,8 @@ class OneThingWidget : AgendaWidgetBase()
 class OverdueWidget : AgendaWidgetBase()
 class WeekWidget : AgendaWidgetBase()
 class TomorrowWidget : AgendaWidgetBase()
+class RoutineWidget : AgendaWidgetBase()
+class StreaksWidget : AgendaWidgetBase()
 
 /** The cards beyond the agenda and task lists, in the same compact style as [Widgets]. */
 object MoreWidgets {
@@ -85,6 +90,8 @@ object MoreWidgets {
         OverdueWidget::class.java to { s, w, h -> overdue(s, w, h) },
         WeekWidget::class.java to { s, w, h -> week(s, w, h) },
         TomorrowWidget::class.java to { s, w, h -> tomorrow(s, w, h) },
+        RoutineWidget::class.java to { s, w, h -> routine(s, w, h) },
+        StreaksWidget::class.java to { s, w, h -> streaks(s, w, h) },
     )
 
     fun refreshAll(context: Context, manager: AppWidgetManager) {
@@ -344,6 +351,80 @@ object MoreWidgets {
         })
         v.setViewVisibility(R.id.empty, if (s.waits.isEmpty()) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.empty, "Nobody to wait on. Start a quick add with \"expect\".")
+        return v
+    }
+
+    // ---- Routines ----
+
+    /** The routine that's on now (or next today), as a checklist you can tick from the home screen. */
+    private fun routine(s: Snap, w: Float, h: Float): RemoteViews {
+        val v = RemoteViews(pkg(s), R.layout.w_list)
+        val today = s.agenda.routines.today()
+        val d = today.firstOrNull { it.status == DayStatus.NOT_STARTED || it.status == DayStatus.PARTIAL } ?: today.firstOrNull()
+        if (d == null) {
+            Widgets.header(v, R.drawable.ic_w_check_big, "Routine", "")
+            v.removeAllViews(R.id.rows)
+            v.setViewVisibility(R.id.empty, View.VISIBLE)
+            v.setTextViewText(R.id.empty, "No routine today. Set one up in Agenda.")
+            v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0))
+            return v
+        }
+        val r = d.routine
+        v.setOnClickPendingIntent(R.id.root, Notifier.openRoutine(s.context, r.id, run = false))
+        Widgets.header(v, R.drawable.ic_w_check_big, r.title, if (d.status == DayStatus.DONE) "done" else "${d.doneSteps}/${d.steps.size}")
+        val narrow = Widgets.isNarrow(w)
+        Widgets.fill(v, s.context, Widgets.rowsThatFit(h), d.steps.map { st ->
+            {
+                RemoteViews(pkg(s), R.layout.w_row_task).apply {
+                    val done = d.done(st)
+                    setImageViewResource(R.id.check, if (done) R.drawable.ic_w_check_on else R.drawable.ic_w_circle)
+                    setTextViewText(R.id.title, st.title)
+                    setViewVisibility(R.id.late, View.GONE)
+                    val n = d.counts[st.id] ?: 0
+                    val meta = listOfNotNull(if (st.target > 1) "$n/${st.target}" else null, st.minutes?.let { "$it min" }, st.atMin?.let { Routine.hm(it) }).joinToString(" · ")
+                    setTextViewText(R.id.meta, meta)
+                    setViewVisibility(R.id.meta, if (meta.isEmpty() || narrow) View.GONE else View.VISIBLE)
+                    setOnClickPendingIntent(R.id.check, ActionReceiver.pending(s.context, ActionReceiver.ROUTINE_STEP, r.id, st.id))
+                    setOnClickPendingIntent(R.id.title, Notifier.openRoutine(s.context, r.id, run = true))
+                }
+            }
+        })
+        v.setViewVisibility(R.id.empty, if (d.steps.isEmpty()) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.empty, "No steps yet")
+        return v
+    }
+
+    /** Every routine with its streak and whether today's done. */
+    private fun streaks(s: Snap, w: Float, h: Float): RemoteViews {
+        val v = RemoteViews(pkg(s), R.layout.w_list)
+        v.setOnClickPendingIntent(R.id.root, Widgets.openApp(s.context, 0))
+        val all = s.agenda.routines.all().map { s.agenda.routines.day(it) }
+        val due = all.filter { it.status != DayStatus.OFF && it.status != DayStatus.PAUSED }
+        Widgets.header(v, R.drawable.ic_w_bolt, "Streaks", if (due.isEmpty()) "" else "${due.count { it.status == DayStatus.DONE }}/${due.size} today")
+        Widgets.fill(v, s.context, Widgets.rowsThatFit(h), all.map { d ->
+            {
+                RemoteViews(pkg(s), R.layout.w_row_task).apply {
+                    setImageViewResource(R.id.check, if (d.status == DayStatus.DONE) R.drawable.ic_w_check_on else R.drawable.ic_w_circle)
+                    setTextViewText(R.id.title, d.routine.title)
+                    setViewVisibility(R.id.late, View.GONE)
+                    val today = when (d.status) {
+                        DayStatus.DONE -> "done"
+                        DayStatus.PARTIAL -> "${d.doneSteps}/${d.steps.size}"
+                        DayStatus.SKIPPED -> "skipped"
+                        DayStatus.PAUSED -> "paused"
+                        DayStatus.OFF -> "off today"
+                        DayStatus.MISSED -> "missed"
+                        DayStatus.NOT_STARTED -> "to do"
+                    }
+                    setTextViewText(R.id.meta, (if (d.streak > 0) "🔥${d.streak} · " else "") + today)
+                    setViewVisibility(R.id.meta, View.VISIBLE)
+                    setOnClickPendingIntent(R.id.check, Notifier.openRoutine(s.context, d.routine.id, run = true))
+                    setOnClickPendingIntent(R.id.title, Notifier.openRoutine(s.context, d.routine.id, run = false))
+                }
+            }
+        })
+        v.setViewVisibility(R.id.empty, if (all.isEmpty()) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.empty, "No routines yet. Set one up in Agenda.")
         return v
     }
 

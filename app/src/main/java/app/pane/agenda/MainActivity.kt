@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private val openPage = mutableStateOf<Int?>(null)
     private val openTask = mutableStateOf<Long?>(null)
     private val openEpicId = mutableStateOf<Long?>(null)
+    /** A routine to show, or to run (from a notification's Start). */
+    private val openRoutineId = mutableStateOf<Pair<Long, Boolean>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -113,6 +115,11 @@ class MainActivity : ComponentActivity() {
 
     private fun readIntent(i: Intent?) {
         i ?: return
+        if (i.hasExtra(EXTRA_RUN_ROUTINE) || i.hasExtra(EXTRA_ROUTINE)) {
+            val run = i.hasExtra(EXTRA_RUN_ROUTINE)
+            openRoutineId.value = i.getLongExtra(if (run) EXTRA_RUN_ROUTINE else EXTRA_ROUTINE, 0L) to run
+            return
+        }
         if (i.hasExtra(EXTRA_EPIC)) {
             openEpicId.value = i.getLongExtra(EXTRA_EPIC, 0L).takeIf { it != 0L }
             return
@@ -150,6 +157,7 @@ class MainActivity : ComponentActivity() {
         var catchUp by remember { mutableStateOf(false) }
         var routineId by rememberSaveable { mutableLongStateOf(0L) }
         var running by remember { mutableStateOf<Long?>(null) }
+        var routineFrom by rememberSaveable { mutableStateOf(Screen.MAIN) }
 
         // The header's title shrinks as the content scrolls up.
         val maxPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -197,6 +205,17 @@ class MainActivity : ComponentActivity() {
                 openPage.value = null
             }
         }
+        val routineToOpen by openRoutineId
+        LaunchedEffect(routineToOpen) {
+            routineToOpen?.let { (id, run) ->
+                if (id != 0L) {
+                    routineId = id
+                    screen = Screen.ROUTINE
+                    if (run) running = id
+                }
+                openRoutineId.value = null
+            }
+        }
         LaunchedEffect(taskId) {
             taskId?.let { id ->
                 editingTask = withContext(Dispatchers.IO) { agenda.db.task(id) }
@@ -205,7 +224,11 @@ class MainActivity : ComponentActivity() {
         }
 
         BackHandler(enabled = screen != Screen.MAIN) {
-            screen = if (screen == Screen.EPIC) epicFrom else Screen.MAIN
+            screen = when (screen) {
+                Screen.EPIC -> epicFrom
+                Screen.ROUTINE -> routineFrom
+                else -> Screen.MAIN
+            }
         }
         BackHandler(enabled = screen == Screen.MAIN && pager.currentPage != 0) {
             scope.launch { pager.animateScrollToPage(0) }
@@ -337,7 +360,7 @@ class MainActivity : ComponentActivity() {
             someday = { t -> change(t, "No date: it's in Any day") { agenda.someday(it.id) } },
             catchUp = { catchUp = true },
             openRoutines = { screen = Screen.ROUTINES },
-            openRoutine = { routineId = it; screen = Screen.ROUTINE },
+            openRoutine = { routineFrom = if (screen == Screen.ROUTINES) Screen.ROUTINES else Screen.MAIN; routineId = it; screen = Screen.ROUTINE },
             runRoutine = { running = it },
             moveToDay = { id, d ->
                 scope.launch {
@@ -388,6 +411,8 @@ class MainActivity : ComponentActivity() {
                         Screen.NOTIFICATIONS -> NotificationsScreen(agenda, version) { screen = Screen.MAIN }
                         Screen.EPICS -> EpicsScreen(agenda, version, actions) { screen = Screen.MAIN }
                         Screen.ALL_TASKS -> app.pane.agenda.ui.AllTasksScreen(agenda, version, actions) { screen = Screen.MAIN }
+                        Screen.ROUTINES -> app.pane.agenda.ui.RoutinesScreen(agenda, version, actions) { screen = Screen.MAIN }
+                        Screen.ROUTINE -> app.pane.agenda.ui.RoutineScreen(agenda, version, routineId, actions) { screen = routineFrom }
                         Screen.EPIC -> EpicScreen(
                             agenda, version, epicId, actions,
                             onBack = { screen = epicFrom },
@@ -439,6 +464,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        running?.let { id -> app.pane.agenda.ui.RunRoutine(agenda, version, id) { running = null } }
         if (catchUp) app.pane.agenda.ui.CatchUpSheet(agenda, version, actions, { l, m, f -> bulk(l, m, f) }) { catchUp = false }
         datePickFor?.let { t ->
             app.pane.agenda.ui.PickDate(t.dueDate ?: java.time.LocalDate.now(), { d ->
@@ -536,5 +562,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_PAGE = "page"
         const val EXTRA_TASK = "task_id"
         const val EXTRA_EPIC = "epic_id"
+        const val EXTRA_ROUTINE = "routine_id"
+        const val EXTRA_RUN_ROUTINE = "run_routine_id"
     }
 }

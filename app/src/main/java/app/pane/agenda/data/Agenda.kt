@@ -17,6 +17,7 @@ class Agenda private constructor(context: Context) {
     val db = AgendaDb(app)
     val prefs = Prefs(app)
     val calendars = CalendarSource(app, prefs)
+    val routines: Routines by lazy { Routines(this) }
 
     private val _version = MutableStateFlow(0)
 

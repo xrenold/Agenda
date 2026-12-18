@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.pane.agenda.data.Agenda
+import app.pane.agenda.data.DayStatus
+import app.pane.agenda.data.Routine
 import app.pane.agenda.data.AgendaItem
 import app.pane.agenda.widget.Widgets
 import java.time.Instant
@@ -25,6 +27,30 @@ class AlarmReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }.start()
+    }
+
+    /** routine/<kind>/<id>/<day>[/<step>]: remind only if there's still something to do. */
+    private fun routineAlarm(context: Context, agenda: Agenda, parts: List<String>) {
+        val kind = parts.getOrNull(1) ?: return
+        val id = parts.getOrNull(2)?.toLongOrNull() ?: return
+        val day = parts.getOrNull(3)?.toLongOrNull()?.let { LocalDate.ofEpochDay(it) } ?: return
+        if (day != LocalDate.now()) return
+        val r = agenda.routines.get(id) ?: return
+        val d = agenda.routines.day(r, day)
+        if (d.status in setOf(DayStatus.DONE, DayStatus.SKIPPED, DayStatus.PAUSED, DayStatus.OFF)) return
+        when (kind) {
+            "start", "snooze" -> {
+                if (kind == "snooze") agenda.prefs.routineSnoozes = agenda.prefs.routineSnoozes - "$id/${day.toEpochDay()}"
+                Notifier.routine(context, d, if (d.doneSteps == 0) "${r.title} routine" else "${r.title}: ${d.steps.size - d.doneSteps} steps left",
+                    d.nextStep?.let { "Next: ${it.title}" } ?: "")
+            }
+            "nudge" -> if (d.doneSteps == 0) Notifier.routine(context, d, "Still time for ${r.title}", r.end?.let { "Until ${Routine.hm(r.endMin!!)}" } ?: "")
+            "last" -> Notifier.routine(context, d, "${r.title}: ${d.steps.size - d.doneSteps} of ${d.steps.size} left", r.end?.let { "The window closes at ${Routine.hm(r.endMin!!)}" } ?: "Still on for today")
+            "step" -> {
+                val st = d.steps.firstOrNull { it.id == parts.getOrNull(4)?.toLongOrNull() } ?: return
+                if (!d.done(st)) Notifier.routine(context, d, st.title, "${r.title} · now", stepId = st.id)
+            }
+        }
     }
 
     private fun handle(context: Context, key: String) {
@@ -61,6 +87,7 @@ class AlarmReceiver : BroadcastReceiver() {
             "brief" -> if (parts.getOrNull(1) == "morning") Briefs.morning(context) else Briefs.evening(context)
             "checkin" -> Briefs.checkIns(context)
             "tick" -> Widgets.refreshNow(context)
+            "routine" -> routineAlarm(context, agenda, parts)
         }
     }
 }
@@ -113,6 +140,16 @@ object Briefs {
         } else if (tomorrow.isNotEmpty()) {
             val lines = tomorrow.map { line(it, zone) }
             Notifier.evening(context, "All done today. Tomorrow: ${tomorrow.size} on the list", lines, canMove = false)
+        }
+
+        // Routines that didn't happen today.
+        runCatching {
+            val missed = agenda.routines.today().filter { it.status == DayStatus.MISSED || it.status == DayStatus.PARTIAL || it.status == DayStatus.NOT_STARTED }
+            if (missed.isNotEmpty()) {
+                Notifier.routineReview(context, missed.map {
+                    if (it.doneSteps == 0) "Missed: ${it.routine.title}" else "${it.routine.title}: ${it.doneSteps} of ${it.steps.size} steps"
+                })
+            }
         }
 
         // One forgotten task a day, at most.

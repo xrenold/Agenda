@@ -13,6 +13,10 @@
     <string name="widget_nextup_label">Agenda: next up</string>
     <string name="widget_day_desc">Today as a timeline, with now marked.</string>
     <string name="widget_day_label">Agenda: day at a glance</string>
+    <string name="widget_routine_desc">The routine that is on now, as a checklist you can tick.</string>
+    <string name="widget_routine_label">Agenda: routine</string>
+    <string name="widget_streaks_desc">Your routines, their streaks and today.</string>
+    <string name="widget_streaks_label">Agenda: streaks</string>
     <string name="widget_waiting_desc">Who and what you are waiting on.</string>
     <string name="widget_waiting_label">Agenda: waiting on</string>
     <string name="widget_one_desc">Just the one most urgent task, with a big tick box.</string>

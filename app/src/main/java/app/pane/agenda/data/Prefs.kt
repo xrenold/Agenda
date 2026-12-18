@@ -98,6 +98,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("onboarded", false)
         set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
+    /** Snoozed routine reminders: "routineId/day" to when. */
+    var routineSnoozes: Map<String, Long>
+        get() = sp.getStringSet("routine_snoozes", emptySet())!!.mapNotNull { e ->
+            val (k, v) = e.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+            v.toLongOrNull()?.let { k to it }
+        }.toMap()
+        set(v) = sp.edit().putStringSet("routine_snoozes", v.map { "${it.key}=${it.value}" }.toSet()).apply()
+
     /** One-time tips: shown until dismissed. */
     fun tipSeen(key: String): Boolean = sp.getBoolean("tip_$key", false)
     fun markTip(key: String) = sp.edit().putBoolean("tip_$key", true).apply()

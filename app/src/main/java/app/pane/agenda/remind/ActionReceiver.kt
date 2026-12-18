@@ -31,6 +31,26 @@ class ActionReceiver : BroadcastReceiver() {
                         }
                     }
                     SNOOZE -> agenda.snooze(id, minutes)
+                    // For routines the task id is the routine, and "minutes" carries the step (or the snooze).
+                    ROUTINE_STEP -> {
+                        agenda.routines.tick(id, minutes)
+                        val r = agenda.routines.get(id)
+                        if (r != null && agenda.routines.day(r).status == app.pane.agenda.data.DayStatus.DONE) {
+                            Notifier.cancelRoutine(app, id)
+                            toast = "${r.title} done"
+                        }
+                    }
+                    ROUTINE_SKIP -> {
+                        agenda.routines.skip(id, java.time.LocalDate.now())
+                        Notifier.cancelRoutine(app, id)
+                        toast = "Skipped for today. Your streak is safe."
+                    }
+                    ROUTINE_SNOOZE -> {
+                        val key = "$id/${java.time.LocalDate.now().toEpochDay()}"
+                        agenda.prefs.routineSnoozes = agenda.prefs.routineSnoozes + (key to System.currentTimeMillis() + minutes * 60_000L)
+                        Notifier.cancelRoutine(app, id)
+                        agenda.changed()
+                    }
                     TOMORROW -> agenda.moveToTomorrow(id)
                     SOMEDAY -> agenda.someday(id)
                     RECEIVED -> agenda.complete(id)
@@ -95,6 +115,9 @@ class ActionReceiver : BroadcastReceiver() {
 
         const val DONE = "done"
         const val TOGGLE = "toggle"
+        const val ROUTINE_STEP = "routine_step"
+        const val ROUTINE_SKIP = "routine_skip"
+        const val ROUTINE_SNOOZE = "routine_snooze"
         const val SNOOZE = "snooze"
         const val TOMORROW = "tomorrow"
         const val SOMEDAY = "someday"
