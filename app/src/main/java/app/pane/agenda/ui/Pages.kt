@@ -182,7 +182,9 @@ fun RowFor(
         onLongPress = if (t.isSection) null else ({ menu = true }),
         progress = if (hasKids) tree.progress(t.id) else null,
         rel = t.relDays?.let { relLabel(it) },
-        money = money?.takeIf { it.planned > 0 || it.spent > 0 }?.let { "${rupeesShort(it.spent)} / ${rupeesShort(it.planned)}" },
+        money = money?.takeIf { it.planned > 0 || it.spent > 0 }?.let {
+            if (it.planned > 0) "${rupeesShort(it.spent)} / ${rupeesShort(it.planned)}" else "${rupeesShort(it.spent)} spent"
+        },
         moneyOver = money?.over == true,
         trailing = trailing,
     )

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -232,6 +233,16 @@ fun SettingsScreen(agenda: Agenda, onBack: () -> Unit) {
                             },
                         )
                     }
+                }
+            }
+        }
+
+        Card("Money", Icons.Rounded.Payments) {
+            Text("After you tick a task off, ask what you spent on it", style = Type.body, color = colors.onSurface)
+            Row(Modifier.padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Every task", "Budgeted only", "Never").forEachIndexed { i, l ->
+                    val v = 2 - i
+                    SettingChip(l, prefs.askSpend == v) { prefs.askSpend = v; bump() }
                 }
             }
         }

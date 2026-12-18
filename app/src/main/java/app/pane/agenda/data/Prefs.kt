@@ -80,6 +80,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("auto_close_on_call", v).apply()
 
     /** Make the follow-up task by itself when an expectation didn't happen (otherwise ask). */
+    /** After ticking a task off, ask what was spent: 0 never, 1 only budgeted tasks, 2 every task. */
+    var askSpend: Int
+        get() = sp.getInt("ask_spend", 2)
+        set(v) = sp.edit().putInt("ask_spend", v).apply()
+
     var autoFollowUp: Boolean
         get() = sp.getBoolean("auto_follow_up", false)
         set(v) = sp.edit().putBoolean("auto_follow_up", v).apply()

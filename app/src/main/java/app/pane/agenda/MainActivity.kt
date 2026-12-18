@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
         var calWeek by remember { mutableStateOf(app.pane.agenda.ui.weekStartOf(java.time.LocalDate.now())) }
         var viewingEvent by remember { mutableStateOf<AgendaItem.EventItem?>(null) }
         var datePickFor by remember { mutableStateOf<Task?>(null) }
+        var spendFor by remember { mutableStateOf<Task?>(null) }
         var sectionPickFor by remember { mutableStateOf<Task?>(null) }
         var catchUp by remember { mutableStateOf(false) }
         var routineId by rememberSaveable { mutableLongStateOf(0L) }
@@ -244,6 +245,15 @@ class MainActivity : ComponentActivity() {
                 }
                 val done = withContext(Dispatchers.IO) { agenda.completeTask(t.id) }
                 val next = done.next
+                // Ask what it cost. For a repeating task the money goes on this time's done record.
+                val ask = agenda.prefs.askSpend
+                if (ask > 0 && !before.isExpect && !before.isSection && !before.isEpic) {
+                    val target = withContext(Dispatchers.IO) {
+                        val tr = agenda.tree()
+                        (done.doneCopyId?.let { tr.byId[it] } ?: tr.byId[t.id])?.takeIf { ask == 2 || tr.budgetOn(it) }
+                    }
+                    if (target != null) spendFor = target
+                }
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 val msg = if (next != null) {
                     "Done. Next: " + next.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
@@ -466,6 +476,49 @@ class MainActivity : ComponentActivity() {
         }
         running?.let { id -> app.pane.agenda.ui.RunRoutine(agenda, version, id) { running = null } }
         if (catchUp) app.pane.agenda.ui.CatchUpSheet(agenda, version, actions, { l, m, f -> bulk(l, m, f) }) { catchUp = false }
+        spendFor?.let { t ->
+            var amount by remember(t.id) { mutableStateOf("") }
+            var dontAsk by remember(t.id) { mutableStateOf(false) }
+            fun close() {
+                if (dontAsk) agenda.prefs.askSpend = 0
+                spendFor = null
+            }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { close() },
+                title = { Text("Spent anything?") },
+                text = {
+                    androidx.compose.foundation.layout.Column {
+                        Text("On ${t.title}" + ((t.spent ?: 0L).takeIf { it > 0 }?.let { ". So far: ${app.pane.agenda.data.rupees(it)}" } ?: ""))
+                        androidx.compose.material3.OutlinedTextField(
+                            value = amount, onValueChange = { v -> amount = v.filter { it.isDigit() }.take(9) },
+                            label = { Text("Amount") }, prefix = { Text("₹") }, singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        )
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.fillMaxWidth().clickable { dontAsk = !dontAsk }.padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = dontAsk, onCheckedChange = { dontAsk = it })
+                            Text("Don't ask again (change in Settings)")
+                        }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(enabled = (amount.toLongOrNull() ?: 0L) > 0, onClick = {
+                        val add = amount.toLongOrNull() ?: 0L
+                        scope.launch(Dispatchers.IO) {
+                            val cur = agenda.db.task(t.id) ?: return@launch
+                            val on = agenda.tree().budgetOn(cur)
+                            // Not budgeted yet: turn it on for this task so the amount shows and counts.
+                            agenda.updateTask(cur.copy(spent = (cur.spent ?: 0L) + add, budgetOn = if (on) cur.budgetOn else true))
+                        }
+                        close()
+                    }) { Text("Save") }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { close() }) { Text("Nothing spent") } },
+            )
+        }
         datePickFor?.let { t ->
             app.pane.agenda.ui.PickDate(t.dueDate ?: java.time.LocalDate.now(), { d ->
                 change(t, "Moved to " + d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))) {
