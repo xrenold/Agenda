@@ -35,8 +35,12 @@ object CheckIns {
             return outOfQuietHours(at, prefs, zone)
         }
         if (!prefs.nudges) return null
+        // Gentle: two nudges at most, a little later. Firm: sooner and more often.
+        val style = prefs.reminderStyle
+        if (style == 0 && t.nudges >= 2) return null
+        val firstDelay = when (style) { 0 -> 3 * HOUR; 2 -> HOUR / 2; else -> HOUR }
         val first = if (t.dueMinute != null) {
-            t.dueAt(zone)!! + HOUR
+            t.dueAt(zone)!! + firstDelay
         } else {
             // Date only: the day after, two hours after the morning brief.
             LocalDateTime.of(dueDate.plusDays(1), LocalTime.MIN)
@@ -46,8 +50,8 @@ object CheckIns {
         val last = t.lastNudgeAt
         var at = when {
             t.nudges == 0 || last == null -> first
-            t.nudges == 1 -> last + 3 * HOUR
-            else -> last + 24 * HOUR
+            t.nudges == 1 -> last + when (style) { 0 -> 24 * HOUR; 2 -> 2 * HOUR; else -> 3 * HOUR }
+            else -> last + if (style == 2) 12 * HOUR else 24 * HOUR
         }
         t.snoozedUntil?.let { at = maxOf(at, it) }
         return outOfQuietHours(at, prefs, zone)

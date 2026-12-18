@@ -339,6 +339,14 @@ class MainActivity : ComponentActivity() {
             openRoutines = { screen = Screen.ROUTINES },
             openRoutine = { routineId = it; screen = Screen.ROUTINE },
             runRoutine = { running = it },
+            moveToDay = { id, d ->
+                scope.launch {
+                    val t = withContext(Dispatchers.IO) { agenda.db.task(id) } ?: return@launch
+                    change(t, "Moved to " + d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))) {
+                        agenda.updateTask(it.copy(dueDay = d.toEpochDay()))
+                    }
+                }
+            },
         )
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {

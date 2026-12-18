@@ -180,15 +180,23 @@ fun SettingsScreen(agenda: Agenda, onBack: () -> Unit) {
             }
             ToggleRow(
                 "Nudge me about unfinished tasks",
-                "An hour after it's due, again 3 hours later, then daily, each time more direct",
+                "After it's due, again later, then on a schedule set by the reminder style below",
                 prefs.nudges,
             ) { prefs.nudges = it; bump() }
-            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StepChip("+1h")
+            // How firm: one choice instead of tuning each step.
+            Text("Reminder style", style = Type.label, color = colors.onSurface, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Gentle", "Normal", "Firm").forEachIndexed { i, l ->
+                    SettingChip(l, prefs.reminderStyle == i) { prefs.reminderStyle = i; bump() }
+                }
+            }
+            val steps = when (prefs.reminderStyle) { 0 -> listOf("+3h", "Next day", "Stop"); 2 -> listOf("+30m", "+2h", "Twice a day"); else -> listOf("+1h", "+3h", "Daily") }
+            Row(Modifier.padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StepChip(steps[0])
                 Icon(Icons.Rounded.ArrowForward, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                StepChip("+3h")
+                StepChip(steps[1])
                 Icon(Icons.Rounded.ArrowForward, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                StepChip("Daily", strong = true)
+                StepChip(steps[2], strong = true)
             }
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

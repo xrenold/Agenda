@@ -103,8 +103,31 @@ object Notifier {
 
     private fun post(context: Context, id: Int, n: Notification) {
         if (!canPost(context)) return
-        context.getSystemService(NotificationManager::class.java).notify(id, n)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.notify(id, n)
+        // Two or more of a kind fold under one summary: Reminders, Check-ins, Waiting on, Routines.
+        val group = n.group ?: return
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val count = nm.activeNotifications.count { it.notification.group == group && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+        if (count < 2) return
+        val label = GROUP_NAMES[group] ?: "Agenda"
+        val summary = Notification.Builder(context, n.channelId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accent(context))
+            .setContentTitle(label)
+            .setContentText("$count waiting")
+            .setGroup(group)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+        nm.notify(900_000 + (group.hashCode() and 0xFFFF), summary)
     }
+
+    private val GROUP_NAMES = mapOf(
+        "reminders" to "Reminders", "checkins" to "Check-ins", "expect" to "Waiting on",
+        "routines" to "Routines", "brief" to "Agenda",
+    )
 
     fun cancel(context: Context, id: Int) {
         context.getSystemService(NotificationManager::class.java).cancel(id)
@@ -112,11 +135,12 @@ object Notifier {
 
     private fun accent(context: Context) = context.getColor(android.R.color.system_accent1_600)
 
-    private fun builder(context: Context, channel: String) =
+    private fun builder(context: Context, channel: String, group: String = channel) =
         Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(accent(context))
             .setAutoCancel(true)
+            .setGroup(group)
 
     // ---- Intents ----
 
@@ -266,7 +290,7 @@ object Notifier {
     fun expectCheck(context: Context, t: Task) {
         val title = if (t.nudges >= 1) "Still waiting: ${t.title}" else "Did it happen? ${t.title}"
         val text = expectedWhen(t) + ". If not, follow up."
-        val n = builder(context, CH_CHECKINS)
+        val n = builder(context, CH_CHECKINS, "expect")
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp(context, t.id))
@@ -281,7 +305,7 @@ object Notifier {
     /** Asks before adding a follow-up task. */
     fun followUpOffer(context: Context, e: Task, followUp: String) {
         val text = "Add \"$followUp\" for today?"
-        val n = builder(context, CH_CHECKINS)
+        val n = builder(context, CH_CHECKINS, "expect")
             .setContentTitle("Follow up on: ${e.title}")
             .setContentText(text)
             .setContentIntent(openApp(context, e.id))
@@ -294,7 +318,7 @@ object Notifier {
 
     /** Tells you a follow-up was added (when you chose not to be asked). */
     fun followUpAdded(context: Context, e: Task, followUp: Task) {
-        val n = builder(context, CH_CHECKINS)
+        val n = builder(context, CH_CHECKINS, "expect")
             .setContentTitle("Added: ${followUp.title}")
             .setContentText("For today, because \"${e.title}\" didn't happen yet")
             .setContentIntent(openApp(context, followUp.id))
@@ -316,7 +340,7 @@ object Notifier {
     /** Someone you're expecting called: ask whether that settles it. */
     fun callAsk(context: Context, e: Task, call: CallWatch.Call) {
         val text = "Mark \"${e.title}\" as done?"
-        val n = builder(context, CH_REMINDERS)
+        val n = builder(context, CH_REMINDERS, "expect")
             .setContentTitle(callLine(e, call))
             .setContentText(text)
             .setContentIntent(openApp(context, e.id))
@@ -331,7 +355,7 @@ object Notifier {
     /** Closed by itself because you chose that: say so, with Undo. */
     fun callClosed(context: Context, e: Task, call: CallWatch.Call) {
         val text = "Marked \"${e.title}\" done"
-        val n = builder(context, CH_CHECKINS)
+        val n = builder(context, CH_CHECKINS, "expect")
             .setContentTitle(callLine(e, call))
             .setContentText(text)
             .setContentIntent(openApp(context, e.id))

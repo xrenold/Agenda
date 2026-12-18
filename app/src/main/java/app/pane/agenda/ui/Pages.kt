@@ -24,6 +24,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.draganddrop.dragAndDropSource
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Undo
@@ -118,6 +122,8 @@ class Actions(
     val openRoutines: () -> Unit = {},
     val openRoutine: (Long) -> Unit = {},
     val runRoutine: (Long) -> Unit = {},
+    /** A task dragged onto a day in the calendar. */
+    val moveToDay: (Long, LocalDate) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -756,6 +762,7 @@ fun CalendarPage(
                             Column(
                                 Modifier
                                     .weight(1f)
+                                    .dayDrop(d, a)
                                     .clickable(enabled = ws == week) {
                                         val idx = days.indexOf(d)
                                         if (idx >= 0) scope.launch { list.animateScrollToItem(1 + idx) }
@@ -799,11 +806,14 @@ fun CalendarPage(
                 }
             }
         }
+        item(key = "tip-drag") {
+            Tip(agenda.prefs, "drag", "Long-press a task and drag it onto another day, here or on the week strip, to move it.", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+        }
         days.forEach { day ->
             item(key = "d$day") {
                 val list2 = byDay[day].orEmpty()
                 if (list2.isEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().dayDrop(day, a).padding(start = 8.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())), style = Type.small, color = colors.onSurfaceVariant)
                             Text(day.dayOfMonth.toString(), style = Type.title, color = if (day == today) colors.primary else colors.onSurfaceVariant)
@@ -826,7 +836,7 @@ private fun dotColor(i: AgendaItem): Color = when (i) {
 
 @Composable
 private fun DayBlock(day: LocalDate, today: LocalDate, list: List<AgendaItem>, zone: ZoneId, a: Actions) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, bottom = 8.dp)) {
+    Row(Modifier.fillMaxWidth().dayDrop(day, a).padding(start = 8.dp, end = 12.dp, bottom = 8.dp)) {
         Column(Modifier.width(52.dp).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(day.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())), style = Type.small, color = colors.onSurfaceVariant)
             val isToday = day == today
@@ -846,6 +856,7 @@ private fun DayBlock(day: LocalDate, today: LocalDate, list: List<AgendaItem>, z
                     Modifier
                         .fillMaxWidth()
                         .background(colors.surfaceContainer, RoundedCornerShape(16.dp))
+                        .then(if (item is AgendaItem.TaskItem) Modifier.taskDrag(item.task.id) else Modifier)
                         .clickable {
                             when (item) {
                                 is AgendaItem.EventItem -> a.openEvent(item)
@@ -902,4 +913,51 @@ private fun CalendarTask(t: Task, a: Actions) {
             }
         }
     }
+}
+
+
+// ---- Drag a task onto a day ----
+
+private const val DRAG_LABEL = "agenda-task"
+
+/** Long-press and drag a task to pick it up. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.taskDrag(taskId: Long): Modifier = dragAndDropSource {
+    detectDragGesturesAfterLongPress(
+        onDragStart = {
+            startTransfer(
+                androidx.compose.ui.draganddrop.DragAndDropTransferData(
+                    android.content.ClipData.newPlainText(DRAG_LABEL, taskId.toString())
+                )
+            )
+        },
+        onDrag = { _, _ -> },
+    )
+}
+
+/** A day a dragged task can be dropped on: it moves there, with Undo. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.dayDrop(day: LocalDate, a: Actions): Modifier {
+    var over by remember { mutableStateOf(false) }
+    val target = remember(day) {
+        object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+            override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = true }
+            override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
+            override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { over = false }
+            override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                over = false
+                val clip = event.toAndroidDragEvent().clipData ?: return false
+                val id = clip.getItemAt(0)?.text?.toString()?.toLongOrNull() ?: return false
+                a.moveToDay(id, day)
+                return true
+            }
+        }
+    }
+    return this
+        .dragAndDropTarget(
+            shouldStartDragAndDrop = { e -> e.toAndroidDragEvent().clipDescription?.label == DRAG_LABEL },
+            target = target,
+        )
+        .then(if (over) Modifier.background(colors.primary.copy(alpha = 0.14f), RoundedCornerShape(16.dp)) else Modifier)
 }
