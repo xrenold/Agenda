@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -342,12 +343,18 @@ fun EpicScreen(
                             action = { Text(label, style = Type.small, color = colors.onSurfaceVariant) },
                         ) {
                             list.forEach { t ->
-                                val path = tree.ancestors(t).drop(1).joinToString(" › ") { it.title }
-                                TaskRow(
-                                    t, { a.toggle(t) }, { a.openTask(t) },
-                                    path = path.ifEmpty { null },
-                                    rel = t.relDays?.let { relLabel(it) },
-                                )
+                                // Inside the epic: just the section it's in.
+                                val path = tree.ancestors(t).drop(1).lastOrNull()?.title
+                                var menu by remember { mutableStateOf(false) }
+                                Box {
+                                    TaskRow(
+                                        t, { a.toggle(t) }, { a.openTask(t) },
+                                        path = path, pathColor = tree.colorOf(t),
+                                        rel = t.relDays?.let { relLabel(it) },
+                                        onLongPress = { menu = true },
+                                    )
+                                    TaskMenu(t, tree, a, menu) { menu = false }
+                                }
                             }
                         }
                     }
@@ -608,14 +615,16 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
     var total by remember { mutableStateOf(epic?.planned?.toString() ?: "") }
     var template by remember { mutableStateOf(Templates.blank) }
     var pickDate by remember { mutableStateOf(false) }
+    var color by remember { mutableStateOf(epic?.let { app.pane.agenda.data.Palette.of(it) }) }
 
     fun save() {
         if (name.isBlank()) return
         if (epic == null) {
             val id = agenda.createEpic(name.trim(), date, place.trim(), budget, total.toLongOrNull(), template)
+            color?.let { c -> agenda.db.task(id)?.let { agenda.updateEpic(it.copy(color = c)) } }
             onDone(id)
         } else {
-            agenda.updateEpic(epic.copy(title = name.trim(), dueDay = date?.toEpochDay(), place = place.trim(), budgetOn = budget, planned = total.toLongOrNull()))
+            agenda.updateEpic(epic.copy(title = name.trim(), dueDay = date?.toEpochDay(), place = place.trim(), budgetOn = budget, planned = total.toLongOrNull(), color = color))
             onDone(epic.id)
         }
     }
@@ -657,6 +666,21 @@ fun EpicSheet(agenda: Agenda, epic: Task?, onDone: (Long?) -> Unit) {
                         "Tasks dated relative to the epic move with it.",
                         style = Type.small, color = colors.primary, modifier = Modifier.padding(top = 6.dp),
                     )
+                }
+                // Colour: shows on its tasks' tags, its card and widgets.
+                Text("Colour", style = Type.label, color = colors.onSurface, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    app.pane.agenda.data.Palette.all.forEach { c ->
+                        val on = color == c
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .background(androidx.compose.ui.graphics.Color(c), androidx.compose.foundation.shape.CircleShape)
+                                .border(if (on) 3.dp else 0.dp, if (on) colors.onSurface else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.CircleShape)
+                                .clickable { color = c },
+                            contentAlignment = Alignment.Center,
+                        ) { if (on) Icon(Icons.Rounded.Check, "Picked", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp)) }
+                    }
                 }
                 ListRow("Track budget", "Sections and their tasks start budgeted. Any task can opt out.", Icons.Rounded.Payments, { budget = !budget }) {
                     Switch(checked = budget, onCheckedChange = { budget = it })

@@ -126,17 +126,36 @@ class Agenda private constructor(context: Context) {
      * Ticks a task off. A repeating task moves on to its next date instead.
      * Returns the next date for repeating tasks.
      */
-    fun complete(id: Long): LocalDate? {
-        val t = db.task(id) ?: return null
-        if (t.done) return null
+    fun complete(id: Long): LocalDate? = completeTask(id).next
+
+    /** What ticking a task did: for a repeating one, its next date and the done record left behind. */
+    data class Completion(val next: LocalDate? = null, val doneCopyId: Long? = null)
+
+    /**
+     * Marks a task done. A repeating task is ticked off for this time too: a done record of this
+     * occurrence stays where it was (so it shows as done today), and the task moves to its next date.
+     */
+    fun completeTask(id: Long): Completion {
+        val t = db.task(id) ?: return Completion()
+        if (t.done) return Completion()
         val now = System.currentTimeMillis()
         if (t.repeat != Repeat.NONE && t.dueDate != null) {
             val today = LocalDate.now()
             var next = t.nextDue(t.dueDate!!)
             while (!next.isAfter(today)) next = t.nextDue(next)
-            db.save(t.copy(dueDay = next.toEpochDay(), updatedAt = now, nudges = 0, lastNudgeAt = null, snoozedUntil = null))
+            val copyId = db.tx {
+                val c = db.save(
+                    t.copy(
+                        id = 0, repeat = Repeat.NONE, repeatEvery = 1, repeatDays = 0, done = true, doneAt = now,
+                        // Shown on the day it was done, or on its own day if that's earlier.
+                        dueDay = minOf(t.dueDay!!, today.toEpochDay()), updatedAt = now, followupId = null,
+                    )
+                )
+                db.save(t.copy(dueDay = next.toEpochDay(), updatedAt = now, nudges = 0, lastNudgeAt = null, snoozedUntil = null))
+                c
+            }
             changed()
-            return next
+            return Completion(next, copyId)
         }
         db.tx {
             db.save(t.copy(done = true, doneAt = now, updatedAt = now))
@@ -144,7 +163,7 @@ class Agenda private constructor(context: Context) {
             tree().descendants(t.id).filter { !it.done }.forEach { db.save(it.copy(done = true, doneAt = now, updatedAt = now)) }
         }
         changed()
-        return null
+        return Completion()
     }
 
     /** The parent of [id] if every one of its subtasks is now done, so it can be offered for closing. */
@@ -269,6 +288,29 @@ class Agenda private constructor(context: Context) {
     }
 
     /** Deletes a task or epic with everything below it, and the epic's events. */
+    /** Everything [deleteTree] would remove, so Undo can put it back. */
+    data class Deleted(val tasks: List<Task>, val events: List<OwnEvent>, val expenses: List<Expense>)
+
+    fun deleteWithUndo(id: Long): Deleted {
+        val tr = tree()
+        val t = tr.byId[id] ?: return Deleted(emptyList(), emptyList(), emptyList())
+        val tasks = listOf(t) + tr.descendants(id)
+        val events = if (t.isEpic) db.epicEvents(id) else emptyList()
+        val ids = tasks.map { it.id }.toSet()
+        val exps = tr.expenses.filter { it.parentId in ids || (t.isEpic && it.epicId == id) }
+        deleteTree(id)
+        return Deleted(tasks, events, exps)
+    }
+
+    fun undelete(d: Deleted) {
+        db.tx {
+            d.tasks.forEach { db.save(it, reinsert = true) }
+            d.events.forEach { db.save(it.copy(id = 0)) }
+            d.expenses.forEach { db.deleteExpense(it.id); db.save(it.copy(id = 0)) }
+        }
+        changed()
+    }
+
     fun deleteTree(id: Long) {
         db.tx {
             val tr = tree()

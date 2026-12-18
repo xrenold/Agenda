@@ -128,6 +128,8 @@ data class Task(
     val repeatEvery: Int = 1,
     /** For a weekly repeat: which weekdays, as [Repeat.bit]s; 0 means the due date's own day. */
     val repeatDays: Int = 0,
+    /** An epic's or section's colour (ARGB); null picks one from its id. */
+    val color: Int? = null,
 ) {
     /** The date it moves to when done, after [from]. */
     fun nextDue(from: LocalDate): LocalDate = repeat.next(from, repeatEvery, repeatDays)
@@ -213,4 +215,13 @@ data class Expense(
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(day)
+}
+
+/** Colours for epics and sections: picked by hand or from the id. */
+object Palette {
+    val all = listOf(
+        0xFF7C9CF5.toInt(), 0xFFE58FB0.toInt(), 0xFF5DBB9A.toInt(), 0xFFE5A65D.toInt(),
+        0xFFB08FE5.toInt(), 0xFF5DB4D9.toInt(), 0xFFD9775D.toInt(), 0xFF9CBF5D.toInt(),
+    )
+    fun of(t: Task): Int = t.color ?: all[(t.id % all.size).toInt().let { if (it < 0) -it else it }]
 }

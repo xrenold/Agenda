@@ -35,6 +35,20 @@ class Tree(val all: List<Task>, val expenses: List<Expense> = emptyList()) {
     /** "Wedding › Food", for showing a subtask out of its tree. Empty for a top-level task. */
     fun pathLabel(t: Task): String = ancestors(t).joinToString(" › ") { it.title }
 
+    /** A short tag for where [t] lives: "Wedding · Venue" (first and nearest), or "" at the top. */
+    fun pathTag(t: Task): String {
+        val a = ancestors(t)
+        return when (a.size) {
+            0 -> ""
+            1 -> a[0].title
+            else -> a.first().title + " · " + a.last().title
+        }
+    }
+
+    /** The colour of the epic or section [t] sits in, or null. */
+    fun colorOf(t: Task): Int? = (epicOf(t) ?: ancestors(t).firstOrNull { it.isSection } ?: t.takeIf { it.isEpic || it.isSection })
+        ?.let { Palette.of(it) }
+
     /** Done and total among everything below [id]. */
     fun progress(id: Long): Pair<Int, Int> {
         // Sections are groups, not to-dos: they don't count.

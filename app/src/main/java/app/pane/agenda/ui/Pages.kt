@@ -24,6 +24,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -100,6 +105,18 @@ class Actions(
     /** An expectation didn't happen: offer (or make) the follow-up. */
     val notYet: (Task) -> Unit,
     val allTasks: () -> Unit = {},
+    /** Long-press menu on a task row. */
+    val pickDate: (Task) -> Unit = {},
+    val setImportant: (Task, Boolean) -> Unit = { _, _ -> },
+    val moveToSection: (Task) -> Unit = {},
+    val delete: (Task) -> Unit = {},
+    val someday: (Task) -> Unit = {},
+    /** Overdue: open the catch-up sheet. */
+    val catchUp: () -> Unit = {},
+    /** Routines. */
+    val openRoutines: () -> Unit = {},
+    val openRoutine: (Long) -> Unit = {},
+    val runRoutine: (Long) -> Unit = {},
 )
 
 @Composable
@@ -148,16 +165,48 @@ fun RowFor(
 ) {
     val hasKids = tree.hasChildren(t.id)
     val money = if (tree.budgetOn(t)) tree.money(t) else null
+    var menu by remember { mutableStateOf(false) }
+    Box {
     TaskRow(
         t, { a.toggle(t) }, { a.openTask(t) },
         onPrimary = onPrimary,
-        path = if (showPath) tree.pathLabel(t).ifEmpty { null } else null,
+        path = if (showPath) tree.pathTag(t).ifEmpty { null } else null,
+        pathColor = tree.colorOf(t),
+        onLongPress = if (t.isSection) null else ({ menu = true }),
         progress = if (hasKids) tree.progress(t.id) else null,
         rel = t.relDays?.let { relLabel(it) },
         money = money?.takeIf { it.planned > 0 || it.spent > 0 }?.let { "${rupeesShort(it.spent)} / ${rupeesShort(it.planned)}" },
         moneyOver = money?.over == true,
         trailing = trailing,
     )
+    TaskMenu(t, tree, a, menu) { menu = false }
+    }
+}
+
+/** The long-press menu on a task: quick changes without opening it. */
+@Composable
+fun TaskMenu(t: Task, tree: Tree, a: Actions, expanded: Boolean, onDismiss: () -> Unit) {
+    androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, act: () -> Unit) =
+            @Composable {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label) }, leadingIcon = { Icon(icon, null) },
+                    onClick = { onDismiss(); act() },
+                )
+            }
+        if (!t.done) {
+            item(if (t.isExpect) "Happened" else "Done", Icons.Rounded.Check) { a.toggle(t) }()
+            if (t.dueDay != LocalDate.now().toEpochDay()) item("Today", Icons.Rounded.Today) { a.moveToToday(t) }()
+            item("Tomorrow", Icons.Rounded.Event) { a.moveToTomorrow(t) }()
+            item("Pick date…", Icons.Rounded.CalendarMonth) { a.pickDate(t) }()
+            if (t.dueDay != null && tree.children(t.id).isEmpty()) item("No date (any day)", Icons.Rounded.NightsStay) { a.someday(t) }()
+            item(if (t.important) "Not important" else "Important", Icons.Rounded.Star) { a.setImportant(t, !t.important) }()
+            if (!t.isExpect) item("Move to section…", Icons.Rounded.Folder) { a.moveToSection(t) }()
+        } else {
+            item("Not done", Icons.Rounded.Undo) { a.toggle(t) }()
+        }
+        item("Delete", Icons.Rounded.Delete) { a.delete(t) }()
+    }
 }
 
 /** A task with its subtasks indented below it, folding open and shut. */
@@ -216,9 +265,11 @@ fun EpicCard(e: Task, tree: Tree, onOpen: () -> Unit, modifier: Modifier = Modif
     val slipping = tree.slipping(e.id).size
     val week = tree.dueThisWeek(e.id).size
     val days = daysTo(e.dueDate)
+    val tint = androidx.compose.ui.graphics.Color(app.pane.agenda.data.Palette.of(e))
     Column(
         modifier
             .background(colors.surfaceContainer, RoundedCornerShape(24.dp))
+            .background(tint.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen)
             .padding(16.dp)
     ) {

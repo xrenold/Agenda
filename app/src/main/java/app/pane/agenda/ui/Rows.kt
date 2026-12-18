@@ -4,6 +4,7 @@ package app.pane.agenda.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,7 @@ fun lateText(t: Task, today: LocalDate = LocalDate.now(), now: Long = System.cur
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TaskRow(
     task: Task,
@@ -85,6 +87,8 @@ fun TaskRow(
     money: String? = null,
     moneyOver: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    pathColor: Int? = null,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val late = task.isOverdue()
     val done = task.done
@@ -92,7 +96,7 @@ fun TaskRow(
         Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clickable(onClick = onOpen),
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress, onLongClickLabel = "More actions"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(end = 4.dp)) {
@@ -119,16 +123,10 @@ fun TaskRow(
                     style = Type.body,
                     color = if (done) colors.onSurfaceVariant else if (onPrimary) colors.onPrimaryContainer else colors.onSurface,
                     textDecoration = if (done) TextDecoration.LineThrough else null,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (!path.isNullOrEmpty()) {
-                    Text(
-                        "  · $path", style = Type.small, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
                 if (task.important && !done) {
                     Spacer(Modifier.width(8.dp))
                     Dot(colors.tertiary)
@@ -140,13 +138,28 @@ fun TaskRow(
                 late -> lateText(task)
                 else -> dueText(task)
             }
-            val any = done || due.isNotEmpty() || task.repeat != Repeat.NONE || rel != null || money != null || progress != null
+            val any = done || due.isNotEmpty() || task.repeat != Repeat.NONE || rel != null || money != null || progress != null || !path.isNullOrEmpty()
             if (any) {
                 androidx.compose.foundation.layout.FlowRow(
                     Modifier.padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    // Where it lives: a small tag in its epic's colour.
+                    if (!path.isNullOrEmpty()) {
+                        val c = pathColor?.let { Color(it) } ?: colors.outline
+                        Row(
+                            Modifier
+                                .align(Alignment.CenterVertically)
+                                .background(c.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(6.dp).background(c, androidx.compose.foundation.shape.CircleShape))
+                            Spacer(Modifier.width(6.dp))
+                            Text(path, style = Type.small, color = if (onPrimary) colors.onPrimaryContainer else colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     when {
                         done -> Text("Done", style = Type.small, color = dim, modifier = Modifier.align(Alignment.CenterVertically))
                         late -> LatePill(due, Icons.Rounded.History)

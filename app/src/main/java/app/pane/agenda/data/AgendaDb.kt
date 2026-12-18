@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Tasks and Agenda's own events, in one small SQLite file. */
-class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 5) {
+class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -41,7 +41,8 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
                 followup_id INTEGER,
                 is_section INTEGER NOT NULL DEFAULT 0,
                 repeat_every INTEGER NOT NULL DEFAULT 1,
-                repeat_days INTEGER NOT NULL DEFAULT 0
+                repeat_days INTEGER NOT NULL DEFAULT 0,
+                color INTEGER
             )
             """.trimIndent()
         )
@@ -61,6 +62,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             """.trimIndent()
         )
         createExpenses(db)
+        createRoutines(db)
     }
 
     private fun createExpenses(db: SQLiteDatabase) {
@@ -103,6 +105,10 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             // Until now everything straight under an epic was a section.
             db.execSQL("UPDATE tasks SET is_section = 1 WHERE parent_id IN (SELECT id FROM tasks WHERE is_epic = 1)")
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE tasks ADD COLUMN color INTEGER")
+            createRoutines(db)
+        }
     }
 
     // ---- Tasks ----
@@ -133,7 +139,8 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             buildList { while (c.moveToNext()) add(c.toTask()) }
         }
 
-    fun save(task: Task): Long {
+    /** Saves [task]; with [reinsert], puts a deleted task back under its old id (for Undo). */
+    fun save(task: Task, reinsert: Boolean = false): Long {
         val v = ContentValues().apply {
             put("title", task.title)
             put("notes", task.notes)
@@ -163,6 +170,11 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
             put("is_section", if (task.isSection) 1 else 0)
             put("repeat_every", task.repeatEvery)
             put("repeat_days", task.repeatDays)
+            put("color", task.color)
+        }
+        if (reinsert) {
+            v.put("id", task.id)
+            return writableDatabase.insertWithOnConflict("tasks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         }
         return if (task.id == 0L) {
             writableDatabase.insert("tasks", null, v)
@@ -269,6 +281,7 @@ class AgendaDb(context: Context) : SQLiteOpenHelper(context, "agenda.db", null, 
         isSection = long("is_section") == 1L,
         repeatEvery = (long("repeat_every") ?: 1L).toInt().coerceAtLeast(1),
         repeatDays = (long("repeat_days") ?: 0L).toInt(),
+        color = long("color")?.toInt(),
     )
 
     // ---- Events ----

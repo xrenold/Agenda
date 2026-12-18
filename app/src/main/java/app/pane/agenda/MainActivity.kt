@@ -58,6 +58,8 @@ import app.pane.agenda.data.Task
 import app.pane.agenda.remind.CalendarWatch
 import app.pane.agenda.remind.CallWatch
 import app.pane.agenda.remind.Notifier
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
 import app.pane.agenda.ui.Actions
 import app.pane.agenda.ui.AgendaTheme
 import app.pane.agenda.ui.CalendarPage
@@ -122,7 +124,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private enum class Screen { MAIN, SETTINGS, NOTIFICATIONS, EPICS, EPIC, ALL_TASKS }
+    private enum class Screen { MAIN, SETTINGS, NOTIFICATIONS, EPICS, EPIC, ALL_TASKS, ROUTINES, ROUTINE }
 
     @Composable
     private fun Main(agenda: Agenda) {
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
         val pager = rememberPagerState { 3 }
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
+        val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
         var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
         var epicFrom by rememberSaveable { mutableStateOf(Screen.MAIN) }
         var editingTask by remember { mutableStateOf<Task?>(null) }
@@ -142,6 +145,11 @@ class MainActivity : ComponentActivity() {
         // The week the Calendar page shows (its Sunday).
         var calWeek by remember { mutableStateOf(app.pane.agenda.ui.weekStartOf(java.time.LocalDate.now())) }
         var viewingEvent by remember { mutableStateOf<AgendaItem.EventItem?>(null) }
+        var datePickFor by remember { mutableStateOf<Task?>(null) }
+        var sectionPickFor by remember { mutableStateOf<Task?>(null) }
+        var catchUp by remember { mutableStateOf(false) }
+        var routineId by rememberSaveable { mutableLongStateOf(0L) }
+        var running by remember { mutableStateOf<Long?>(null) }
 
         // The header's title shrinks as the content scrolls up.
         val maxPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -211,7 +219,9 @@ class MainActivity : ComponentActivity() {
                     withContext(Dispatchers.IO) { agenda.reopen(t.id) }
                     return@launch
                 }
-                val next = withContext(Dispatchers.IO) { agenda.complete(t.id) }
+                val done = withContext(Dispatchers.IO) { agenda.completeTask(t.id) }
+                val next = done.next
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 val msg = if (next != null) {
                     "Done. Next: " + next.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
                 } else {
@@ -226,7 +236,33 @@ class MainActivity : ComponentActivity() {
                     return@launch
                 }
                 if (snackbar.showSnackbar(msg, actionLabel = "Undo", withDismissAction = false) == SnackbarResult.ActionPerformed) {
+                    withContext(Dispatchers.IO) {
+                        done.doneCopyId?.let { agenda.db.deleteTask(it) }
+                        agenda.restore(before)
+                    }
+                }
+            }
+        }
+
+        /** Changes a task and offers Undo, putting it back exactly as it was. */
+        fun change(t: Task, message: String, apply: (Task) -> Unit) {
+            scope.launch {
+                val before = withContext(Dispatchers.IO) { agenda.db.task(t.id) } ?: return@launch
+                withContext(Dispatchers.IO) { apply(before) }
+                snackbar.currentSnackbarData?.dismiss()
+                if (snackbar.showSnackbar(message, actionLabel = "Undo") == SnackbarResult.ActionPerformed) {
                     withContext(Dispatchers.IO) { agenda.restore(before) }
+                }
+            }
+        }
+
+        fun delete(t: Task) {
+            scope.launch {
+                val gone = withContext(Dispatchers.IO) { agenda.deleteWithUndo(t.id) }
+                snackbar.currentSnackbarData?.dismiss()
+                val what = if (gone.tasks.size > 1) "Deleted ${t.title} and ${gone.tasks.size - 1} under it" else "Deleted ${t.title}"
+                if (snackbar.showSnackbar(what, actionLabel = "Undo") == SnackbarResult.ActionPerformed) {
+                    withContext(Dispatchers.IO) { agenda.undelete(gone) }
                 }
             }
         }
@@ -266,7 +302,7 @@ class MainActivity : ComponentActivity() {
             toggle = { toggle(it) },
             openTask = { editingTask = it },
             openEvent = { e: AgendaItem.EventItem -> viewingEvent = e },
-            moveToToday = { t -> scope.launch(Dispatchers.IO) { agenda.moveToToday(t.id) } },
+            moveToToday = { t -> change(t, "Moved to today") { agenda.moveToToday(it.id) } },
             moveToTomorrow = { t ->
                 scope.launch {
                     val before = withContext(Dispatchers.IO) { agenda.db.task(t.id) } ?: return@launch
@@ -282,6 +318,15 @@ class MainActivity : ComponentActivity() {
             allTasks = { screen = Screen.ALL_TASKS },
             newEpic = { editingEpic = null; epicSheet = true },
             notYet = { e -> if (agenda.prefs.autoFollowUp) addFollowUp(e) else followUpFor = e },
+            pickDate = { datePickFor = it },
+            setImportant = { t, on -> change(t, if (on) "Marked important" else "No longer important") { agenda.updateTask(it.copy(important = on)) } },
+            moveToSection = { sectionPickFor = it },
+            delete = { delete(it) },
+            someday = { t -> change(t, "No date: it's in Any day") { agenda.someday(it.id) } },
+            catchUp = { catchUp = true },
+            openRoutines = { screen = Screen.ROUTINES },
+            openRoutine = { routineId = it; screen = Screen.ROUTINE },
+            runRoutine = { running = it },
         )
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -373,6 +418,44 @@ class MainActivity : ComponentActivity() {
                     onNotYet = { e -> actions.notYet(e) },
                 )
             }
+        }
+        datePickFor?.let { t ->
+            app.pane.agenda.ui.PickDate(t.dueDate ?: java.time.LocalDate.now(), { d ->
+                change(t, "Moved to " + d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))) {
+                    agenda.updateTask(it.copy(dueDay = d.toEpochDay()))
+                }
+            }, { datePickFor = null })
+        }
+        sectionPickFor?.let { t ->
+            val tree = load(version, app.pane.agenda.data.Tree(emptyList())) { agenda.tree() }
+            val epic = tree.epicOf(t)
+            val choices = if (epic != null) tree.sectionsOf(epic.id) else tree.ownSections().filter { !it.done }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { sectionPickFor = null },
+                title = { Text("Move ${t.title}") },
+                text = {
+                    androidx.compose.foundation.layout.Column {
+                        if (choices.isEmpty()) Text(if (epic != null) "${epic.title} has no sections yet." else "No sections yet. Add one with + Section on the Tasks page.")
+                        val none = epic?.id
+                        (listOf<Task?>(null) + choices).forEach { sec ->
+                            val target = sec?.id ?: none
+                            androidx.compose.foundation.layout.Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    sectionPickFor = null
+                                    change(t, "Moved to " + (sec?.title ?: if (epic != null) epic.title else "no section")) {
+                                        agenda.updateTask(it.copy(parentId = target))
+                                    }
+                                }.padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.RadioButton(selected = t.parentId == target, onClick = null)
+                                Text(sec?.title ?: "No section", modifier = Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { sectionPickFor = null }) { Text("Cancel") } },
+            )
         }
         followUpFor?.let { e ->
             var dontAsk by remember { mutableStateOf(false) }
