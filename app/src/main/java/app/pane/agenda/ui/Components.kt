@@ -33,6 +33,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
@@ -250,5 +252,27 @@ fun ListRow(
             if (subtitle != null) Text(subtitle, style = Type.small, color = colors.onSurfaceVariant)
         }
         trailing?.invoke()
+    }
+}
+
+
+/** A one-time tip: shown until you tap "Got it". */
+@Composable
+fun Tip(prefs: app.pane.agenda.data.Prefs, key: String, text: String, modifier: Modifier = Modifier) {
+    var seen by androidx.compose.runtime.remember(key) { androidx.compose.runtime.mutableStateOf(prefs.tipSeen(key)) }
+    if (seen) return
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(colors.tertiaryContainer, RoundedCornerShape(16.dp))
+            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Lightbulb, null, tint = colors.onTertiaryContainer, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = Type.small, color = colors.onTertiaryContainer, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = { prefs.markTip(key); seen = true }) {
+            Text("Got it", style = Type.label, color = colors.onTertiaryContainer)
+        }
     }
 }

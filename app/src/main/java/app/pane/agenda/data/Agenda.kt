@@ -394,7 +394,7 @@ class Agenda private constructor(context: Context) {
     // ---- Quick add ----
 
     /** Adds a line from quick add as a task, or an event when [asEvent]. */
-    fun quickAdd(r: QuickParse.Result, asEvent: Boolean, notes: String = "") {
+    fun quickAdd(r: QuickParse.Result, asEvent: Boolean, notes: String = "", parentId: Long? = null) {
         if (r.title.isBlank()) return
         if (asEvent) {
             val date = r.date ?: LocalDate.now()
@@ -418,6 +418,7 @@ class Agenda private constructor(context: Context) {
                     repeatEvery = r.every,
                     repeatDays = r.days,
                     important = r.important,
+                    parentId = parentId,
                 )
             )
         }

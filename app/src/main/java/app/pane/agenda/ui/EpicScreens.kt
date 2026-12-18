@@ -367,6 +367,7 @@ fun EpicScreen(
                 }
             }
             EpicTab.BUDGET -> {
+                item { Tip(agenda.prefs, "expenses", "Spent money that isn't a task, like an advance? Add it under Expenses: it counts in every total.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
                 item { BudgetSummary(epic, tree) }
                 // Expenses: money spent that isn't tied to a task.
                 val exps = tree.expenses.filter { it.epicId == epic.id }

@@ -436,6 +436,9 @@ fun TodayPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
                     nowItems.forEach { item -> TodayItem(item, item == next, now, tree, a) }
                 }
             }
+            item(key = "tip-longpress") {
+                Tip(agenda.prefs, "longpress", "Long-press any task to move it to tomorrow, pick a date, file it in a section or delete it.", Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+            }
             if (laterItems.isNotEmpty()) item(key = "later") {
                 SectionCard("Later today", Icons.Rounded.Schedule, laterItems.size, modifier = pad) {
                     laterItems.forEach { item -> TodayItem(item, item == next, now, tree, a) }
@@ -618,6 +621,9 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
         .filter { it.third.isNotEmpty() }
 
     LazyColumn(Modifier.fillMaxSize().nestedScroll(scroll), contentPadding = bottomRoom) {
+        item(key = "tip-sections") {
+            Tip(agenda.prefs, "sections", "Group your tasks with + Section, like Home or Office. All tasks shows everything, epics and done ones included.", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+        }
         item(key = "all") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 androidx.compose.material3.OutlinedButton(onClick = { newSection = true; addingTo = null; line = "" }, modifier = Modifier.height(36.dp)) {

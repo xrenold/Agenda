@@ -98,6 +98,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("onboarded", false)
         set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
+    /** One-time tips: shown until dismissed. */
+    fun tipSeen(key: String): Boolean = sp.getBoolean("tip_$key", false)
+    fun markTip(key: String) = sp.edit().putBoolean("tip_$key", true).apply()
+
+    /** How firm reminders are: 0 gentle, 1 normal, 2 firm. */
+    var reminderStyle: Int
+        get() = sp.getInt("reminder_style", 1)
+        set(v) = sp.edit().putInt("reminder_style", v).apply()
+
     fun inQuietHours(minuteOfDay: Int): Boolean {
         val s = quietStart
         val e = quietEnd

@@ -5,6 +5,7 @@ package app.pane.agenda.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -232,8 +233,25 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
     var chosen by remember { mutableStateOf(if (startAsEvent) AddKind.EVENT else null) }
     var picked by remember { mutableStateOf<Contacts.Person?>(null) }
     var repeatPick by remember { mutableStateOf<Repeat?>(null) }
-    val parsed = remember(text, repeatPick) {
-        QuickParse.parse(text).let { r ->
+    // Taps on the chips: they win over what the line says. A null date pick means "as typed".
+    var datePick by remember { mutableStateOf<LocalDate?>(null) }
+    var noDate by remember { mutableStateOf(false) }
+    var importantPick by remember { mutableStateOf<Boolean?>(null) }
+    var parentPick by remember { mutableStateOf<Long?>(null) }
+    var pickingDate by remember { mutableStateOf(false) }
+    var placeMenu by remember { mutableStateOf(false) }
+    val homes = load(0, emptyList<Pair<Long, String>>()) {
+        // Where a task can go: your sections, each open epic, and its sections.
+        val tr = agenda.tree()
+        tr.ownSections().filter { !it.done }.map { it.id to it.title } +
+            tr.all.filter { it.isEpic && !it.done }.flatMap { e -> listOf(e.id to e.title) + tr.sectionsOf(e.id).map { it.id to "${e.title} · ${it.title}" } }
+    }
+    val parsed = remember(text, repeatPick, datePick, noDate, importantPick) {
+        QuickParse.parse(text).let { r0 ->
+            val r = r0.copy(
+                date = when { noDate -> null; datePick != null -> datePick; else -> r0.date },
+                important = importantPick ?: r0.important,
+            )
             val rep = repeatPick ?: r.repeat
             // Picking a different repeat than the line said drops the line's interval and days.
             val keep = rep == r.repeat
@@ -261,7 +279,7 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
         if (parsed.title.isBlank()) return
         when (kind) {
             AddKind.EXPECT -> agenda.addExpectation(parsed, person?.name ?: parsed.who ?: "", person?.phones ?: "")
-            else -> agenda.quickAdd(parsed, kind == AddKind.EVENT)
+            else -> agenda.quickAdd(parsed, kind == AddKind.EVENT, parentId = if (kind == AddKind.TASK) parentPick else null)
         }
         onDone()
     }
@@ -272,6 +290,7 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                 when (kind) { AddKind.TASK -> "New task"; AddKind.EVENT -> "New event"; AddKind.EXPECT -> "Expecting" },
                 style = Type.title, color = colors.onSurface,
             )
+            Tip(agenda.prefs, "quickadd", "Type it the way you'd say it, like \"gym every mon and thu 7am\", or tap the chips below.", Modifier.padding(top = 12.dp))
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
@@ -311,8 +330,40 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
                     }
                 }
             }
-            if (kind == AddKind.TASK) {
+            if (kind != AddKind.EXPECT) {
+                // When: one tap instead of typing it.
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CalendarToday, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    val sat = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+                    listOf("Today" to today, "Tomorrow" to today.plusDays(1), "Weekend" to sat).forEach { (l, d) ->
+                        Chip(l, parsed.date == d) { noDate = false; datePick = if (datePick == d) null else d }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    val custom = parsed.date?.takeIf { it != today && it != today.plusDays(1) && it != sat }
+                    Chip(custom?.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())) ?: "Pick date…", custom != null) { pickingDate = true }
+                    Spacer(Modifier.width(8.dp))
+                    if (kind == AddKind.TASK) Chip("No date", parsed.date == null && text.isNotBlank()) { noDate = true; datePick = null }
+                }
+            }
+            if (kind == AddKind.TASK) {
+                Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Chip(if (parsed.important) "★ Important" else "Important", parsed.important) { importantPick = !parsed.important }
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        Chip(homes.firstOrNull { it.first == parentPick }?.second?.let { "In $it" } ?: "Section / epic…", parentPick != null) { placeMenu = true }
+                        androidx.compose.material3.DropdownMenu(expanded = placeMenu, onDismissRequest = { placeMenu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("Nowhere (your tasks)") }, onClick = { parentPick = null; placeMenu = false })
+                            if (homes.isEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text("No sections or epics yet") }, onClick = { placeMenu = false }, enabled = false)
+                            homes.forEach { (id, label) ->
+                                androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { parentPick = id; placeMenu = false })
+                            }
+                        }
+                    }
+                }
+            }
+            if (kind == AddKind.TASK) {
+                Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Repeat, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     listOf(
@@ -354,7 +405,7 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
             Text(
                 when {
                     kind == AddKind.EXPECT -> "If it hasn't happened by then, Agenda asks, and offers a follow-up."
-                    text.isNotBlank() && parsed.date == null -> "No date: it goes to Someday."
+                    text.isNotBlank() && parsed.date == null -> "No date: it goes to Any day."
                     else -> "Say when in plain words: tomorrow 5pm, fri, 12 dec, in 2 hours, every mon and thu, every 2 weeks, ! for important. Start with \"expect\" to wait on someone."
                 },
                 style = Type.small, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp),
@@ -372,6 +423,7 @@ fun QuickAddSheet(agenda: Agenda, startAsEvent: Boolean, onDone: () -> Unit) {
             }
         }
     }
+    if (pickingDate) PickDate(parsed.date ?: today, { noDate = false; datePick = it }, { pickingDate = false })
 }
 
 // ---- Pickers ----
@@ -928,6 +980,8 @@ private fun TaskView(
     val kids = tree.children(t.id)
     var newSub by remember(t.id) { mutableStateOf("") }
     val openMap = remember(t.id) { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
+    var viewPickDate by remember(t.id) { mutableStateOf(false) }
+    if (viewPickDate) PickDate(t.dueDate ?: today, { agenda.updateTask(t.copy(dueDay = it.toEpochDay())) }, { viewPickDate = false })
     Column(Modifier.imePadding()) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             if (ancestors.isNotEmpty()) {
@@ -959,6 +1013,23 @@ private fun TaskView(
                 )
                 if (t.important && !t.done) Dot(colors.tertiary, 10)
             }
+            // Actions first: the things you open a task to do.
+            if (!t.done) {
+                FlowRow(Modifier.padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onToggle(t); onDone() }) { Text(if (t.isExpect) "It happened" else "Done", style = Type.label) }
+                    if (t.isExpect && t.followupId == null) {
+                        androidx.compose.material3.OutlinedButton(onClick = { onNotYet(t); onDone() }) { Text("Not yet, follow up", style = Type.label) }
+                    }
+                    if (!t.isExpect && t.dueDay != today.plusDays(1).toEpochDay()) {
+                        androidx.compose.material3.OutlinedButton(onClick = { agenda.moveToTomorrow(t.id); onDone() }) { Text("Tomorrow", style = Type.label) }
+                    }
+                    if (t.dueDay != null) {
+                        androidx.compose.material3.OutlinedButton(onClick = { agenda.snooze(t.id, 60); onDone() }) { Text("Snooze 1h", style = Type.label) }
+                    }
+                }
+            } else {
+                androidx.compose.material3.OutlinedButton(onClick = { onToggle(t) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Not done yet", style = Type.label) }
+            }
             // When.
             val dateLine = when {
                 t.dueDate != null -> dayLabel(t.dueDate!!, today) + (t.dueTime?.let { " · ${it.format(TIME)}" } ?: "")
@@ -970,7 +1041,12 @@ private fun TaskView(
                 t.relDays?.let { r -> add(relLabel(r) + (tree.epicOf(t)?.let { " ${it.title}" } ?: "")) }
                 if (t.repeat != Repeat.NONE && t.dueDate != null) add(repeatExplain(t.repeat, t.dueDate!!, t.repeatEvery, t.repeatDays))
             }.joinToString("\n").ifEmpty { null }
-            ListRow(if (t.isExpect) "By $dateLine" else dateLine, dateSub, Icons.Rounded.CalendarToday)
+            // Tap the date to change it right here.
+            ListRow(if (t.isExpect) "By $dateLine" else dateLine, dateSub ?: "Tap to change", Icons.Rounded.CalendarToday, { if (kids.isEmpty() || t.dueDate != null) viewPickDate = true }) { Chevron() }
+            ListRow(
+                if (t.important) "Important" else "Not marked important", "Tap to switch", Icons.Rounded.PriorityHigh,
+                { agenda.updateTask(t.copy(important = !t.important)) },
+            ) { Switch(checked = t.important, onCheckedChange = { agenda.updateTask(t.copy(important = it)) }) }
             if (t.isExpect) {
                 ListRow(
                     t.contactName.ifBlank { "No one picked" },
@@ -994,21 +1070,9 @@ private fun TaskView(
                 )
             }
             if (t.notes.isNotBlank()) {
-                Text(t.notes, style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
-            }
-            // Quick actions.
-            if (!t.done) {
-                FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onToggle(t); onDone() }) { Text(if (t.isExpect) "It happened" else "Done", style = Type.label) }
-                    if (t.isExpect && t.followupId == null) {
-                        androidx.compose.material3.OutlinedButton(onClick = { onNotYet(t); onDone() }) { Text("Not yet, follow up", style = Type.label) }
-                    }
-                    if (!t.isExpect && t.dueDay != today.plusDays(1).toEpochDay()) {
-                        androidx.compose.material3.OutlinedButton(onClick = { agenda.moveToTomorrow(t.id); onDone() }) { Text("Tomorrow", style = Type.label) }
-                    }
-                }
+                Text(t.notes, style = Type.body, color = colors.onSurfaceVariant, modifier = Modifier.clickable(onClick = onEdit).padding(vertical = 8.dp))
             } else {
-                androidx.compose.material3.OutlinedButton(onClick = { onToggle(t) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Not done yet", style = Type.label) }
+                Text("Add notes", style = Type.label, color = colors.primary, modifier = Modifier.clickable(onClick = onEdit).padding(vertical = 10.dp))
             }
             // Subtasks.
             if (!t.isExpect) {
