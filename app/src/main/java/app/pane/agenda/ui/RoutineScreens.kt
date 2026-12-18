@@ -245,6 +245,7 @@ private fun RoutineRingCard(d: RoutineDay, a: Actions) {
 
 // ---- All routines ----
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoutinesScreen(agenda: Agenda, version: Int, a: Actions, onBack: () -> Unit) {
     val list = load(version, emptyList<RoutineDay>()) { agenda.routines.all().map { agenda.routines.day(it) } }

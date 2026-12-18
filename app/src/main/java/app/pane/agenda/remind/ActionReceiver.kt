@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import app.pane.agenda.data.Agenda
+import app.pane.agenda.data.DayStatus
 import java.time.format.DateTimeFormatter
 
 /** Buttons on notifications and tick boxes on widgets. */
@@ -35,7 +36,7 @@ class ActionReceiver : BroadcastReceiver() {
                     ROUTINE_STEP -> {
                         agenda.routines.tick(id, minutes)
                         val r = agenda.routines.get(id)
-                        if (r != null && agenda.routines.day(r).status == app.pane.agenda.data.DayStatus.DONE) {
+                        if (r != null && agenda.routines.day(r).status == DayStatus.DONE) {
                             Notifier.cancelRoutine(app, id)
                             toast = "${r.title} done"
                         }
