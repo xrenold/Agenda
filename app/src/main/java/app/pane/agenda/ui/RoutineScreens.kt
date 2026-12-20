@@ -163,9 +163,7 @@ fun RoutinesStrip(agenda: Agenda, version: Int, a: Actions) {
     if (!data.any) {
         // None yet: a quiet invitation, dismissible.
         Tip(agenda.prefs, "routines-empty", "New: routines. Morning, night, workout: steps with reminders and streaks.", Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp))
-        if (!agenda.prefs.tipSeen("routines-empty")) {
-            TextButton(onClick = a.openRoutines, modifier = Modifier.padding(start = 12.dp)) { Text("Set up a routine", style = Type.label) }
-        }
+        TextButton(onClick = a.openRoutines, modifier = Modifier.padding(start = 12.dp)) { Text("Set up a routine", style = Type.label) }
         return
     }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

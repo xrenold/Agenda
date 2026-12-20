@@ -417,7 +417,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Screen.SETTINGS -> SettingsScreen(agenda) { screen = Screen.MAIN }
+                        Screen.SETTINGS -> SettingsScreen(agenda, onRoutines = { screen = Screen.ROUTINES }) { screen = Screen.MAIN }
                         Screen.NOTIFICATIONS -> NotificationsScreen(agenda, version) { screen = Screen.MAIN }
                         Screen.EPICS -> EpicsScreen(agenda, version, actions) { screen = Screen.MAIN }
                         Screen.ALL_TASKS -> app.pane.agenda.ui.AllTasksScreen(agenda, version, actions) { screen = Screen.MAIN }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Undo
@@ -633,7 +634,16 @@ fun TasksPage(agenda: Agenda, version: Int, a: Actions, scroll: NestedScrollConn
             Tip(agenda.prefs, "sections", "Group your tasks with + Section, like Home or Office. All tasks shows everything, epics and done ones included.", Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
         }
         item(key = "all") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            // Scrolls sideways if the screen is too narrow for all of them.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                androidx.compose.material3.OutlinedButton(onClick = a.openRoutines, modifier = Modifier.height(36.dp)) {
+                    Icon(Icons.Rounded.Repeat, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Routines", style = Type.label)
+                }
                 androidx.compose.material3.OutlinedButton(onClick = { newSection = true; addingTo = null; line = "" }, modifier = Modifier.height(36.dp)) {
                     Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))

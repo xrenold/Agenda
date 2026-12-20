@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -131,7 +133,7 @@ private fun Card(title: String, icon: ImageVector, content: @Composable () -> Un
 }
 
 @Composable
-fun SettingsScreen(agenda: Agenda, onBack: () -> Unit) {
+fun SettingsScreen(agenda: Agenda, onRoutines: () -> Unit = {}, onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = agenda.prefs
     var tick by remember { mutableIntStateOf(0) }
@@ -234,6 +236,19 @@ fun SettingsScreen(agenda: Agenda, onBack: () -> Unit) {
                         )
                     }
                 }
+            }
+        }
+
+        Card("Routines", Icons.Rounded.Repeat) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onRoutines).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Manage routines", style = Type.body, color = colors.onSurface)
+                    Text("Create, edit, pause or delete them", style = Type.small, color = colors.onSurfaceVariant)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
             }
         }
 
